@@ -1,0 +1,472 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Application: Web Denah Kursi Onboarding GDGoC TUP
+//
+// Collection: admins
+// Document ID: {email} (lowercase admin email address)
+// Access: Read/Write by existing verified admins only.
+//         Initial admin must be bootstrapped via Firebase Console or Admin SDK.
+// Fields:
+//   - email: string (required, immutable, valid lowercase email, 3..254 chars, must equal doc ID)
+//   - name: string (optional, 0..120 chars)
+//   - role: string (required, must be 'admin')
+//   - addedAt: string (required, immutable, ISO 8601 date string, <= 64 chars)
+//
+// Collection: config
+// Document ID: event (singleton; all other doc IDs denied)
+// Access: Public read (zero PII — event metadata & venue layout only); Admin create/update; Delete denied.
+// Fields:
+//   - eventName: string (required, 1..150 chars)
+//   - venueName: string (required, 1..150 chars)
+//   - eventDate: string (required, 1..100 chars, display label)
+//   - sections: list<string> (required, 1..10 items, each 1..16 alphanumeric/space chars, no hyphens)
+//   - rowsPerSection: int (required, 1..30)
+//   - seatsPerRow: int (required, 1..20)
+//   - layoutArrangement: string (required, enum: 'row' | 'grid2x2')
+//   - status: string (required, enum: 'draft' | 'published')
+//   - publishedAt: string | null (required key, null or ISO 8601 date string <= 64 chars)
+//   - updatedAt: string (required, ISO 8601 date string <= 64 chars)
+//
+// Collection: publicSeats
+// Document ID: {kodeKursi} (e.g. "B-3-5")
+// Access: Public read (sanitized Core Team / LO read-only seating guide without login);
+//         Admin create/update/delete.
+// Privacy Invariant: NEVER accepts sensitive fields (nim, whatsapp, email, universitas, roleTeknis, etc.).
+// Fields:
+//   - kode: string (required, 5..32 chars, must equal doc ID & "<section>-<row>-<seat>")
+//   - section: string (required, 1..16 alphanumeric/space chars)
+//   - row: int (required, 1..30)
+//   - seat: int (required, 1..20)
+//   - nama: string (required, 1..120 chars)
+//   - namaTim: string (required, 1..120 chars)
+//   - noTim: int | null (required key, null or int 1..10000)
+//   - pic: string (required, 1..100 chars, e.g. "Indra" or "-")
+//   - hadirTim: int (required, 0..20, <= totalTim; attending/seated members in this team, 0 for Umum)
+//   - totalTim: int (required, 0..20; total registered members of this team, e.g. 3 or 4, 0 for Umum)
+//   - kategori: string (required, enum: 'member' | 'umum')
+//
+// Collection: teams
+// Document ID: {no} (string representation of integer team number, e.g. "1")
+// Access: Admin read/write only.
+// Fields:
+//   - no: int (required, immutable, 1..10000, string(no) must equal doc ID)
+//   - nama: string (required, 1..120 chars)
+//   - pic: string (required, 1..100 chars)
+//   - tipe: string (required, 1..50 chars)
+//   - jumlahTerdaftar: int (required, 0..50)
+//
+// Collection: members
+// Document ID: {id} (e.g. "mem-0001", "umum-demo-1")
+// Access: Admin read/write only. NEVER publicly readable (contains NIM & RSVP/check-in status).
+// Fields:
+//   - id: string (required, immutable, 1..100 chars, must equal doc ID)
+//   - nama: string (required, 1..120 chars)
+//   - nim: string (required, 0..50 chars)
+//   - noTim: int | null (required key, null or int 1..10000)
+//   - namaTim: string (required, 0..120 chars)
+//   - kategori: string (required, enum: 'member' | 'umum')
+//   - roleDiTim: string (required, 0..50 chars)
+//   - roleTeknis: string (required, 0..50 chars)
+//   - tipe: string (required, 0..50 chars)
+//   - urutanImport: int (required, 0..100000)
+//   - statusRsvp: string (required, enum: 'rsvp_ya' | 'rsvp_tidak' | 'belum_rsvp')
+//   - hadir: bool (required)
+//   - kursi: string | null (required key, null or valid seat code 5..32 chars)
+//   - terkunci: bool (required)
+//
+// Collection: versions
+// Document ID: {versionId} (timestamp identifier string)
+// Access: Admin read/write only. Stores published seating snapshots for rollback.
+// Fields:
+//   - id: string (required, immutable, 1..64 chars, must equal doc ID)
+//   - publishedAt: string (required, immutable, ISO 8601 date string <= 64 chars)
+//   - publishedBy: string (required, immutable, 1..254 chars)
+//   - note: string (required, 0..500 chars)
+//   - seatCount: int (required, 0..6000, must match seats.size())
+//   - seats: map (required, <= 6000 entries)
+//   - memberSeatMap: map (required, <= 5000 entries)
+//
+// Collection: auditLogs
+// Document ID: {logId}
+// Access: Admin read and create ONLY. Append-only (update & delete strictly denied).
+// Fields:
+//   - id: string (required, 1..100 chars, must equal doc ID)
+//   - actor: string (required, 1..254 chars)
+//   - action: string (required, 1..100 chars)
+//   - summary: string (required, 1..1000 chars)
+//   - timestamp: string (required, ISO 8601 date string <= 64 chars)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isAuthenticated() &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email_verified == true;
+    }
+
+    function currentUserEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    // Verified admin authorization backed by the admins/{email} allowlist
+    function isAdmin() {
+      return isEmailVerified() &&
+        exists(/databases/$(database)/documents/admins/$(currentUserEmail()));
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() >= 3 &&
+        email.size() <= 254 &&
+        email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    // Validates ISO 8601 date strings (UTC 'Z' or numeric timezone offset like '+07:00')
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.size() >= 20 &&
+        dateStr.size() <= 64 &&
+        dateStr.matches('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$');
+    }
+
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+        (request.resource.data[field] is string &&
+         request.resource.data[field].size() >= minLen &&
+         request.resource.data[field].size() <= maxLen);
+    }
+
+    function isValidSectionName(val) {
+      return val is string &&
+        val.size() >= 1 &&
+        val.size() <= 16 &&
+        val.matches('^[A-Za-z0-9 ]+$');
+    }
+
+    // Deep inspection of bounded sections list (1..10 items)
+    function isValidSectionsList(sections) {
+      return sections is list &&
+        sections.size() >= 1 &&
+        sections.size() <= 10 &&
+        isValidSectionName(sections[0]) &&
+        (sections.size() < 2 || isValidSectionName(sections[1])) &&
+        (sections.size() < 3 || isValidSectionName(sections[2])) &&
+        (sections.size() < 4 || isValidSectionName(sections[3])) &&
+        (sections.size() < 5 || isValidSectionName(sections[4])) &&
+        (sections.size() < 6 || isValidSectionName(sections[5])) &&
+        (sections.size() < 7 || isValidSectionName(sections[6])) &&
+        (sections.size() < 8 || isValidSectionName(sections[7])) &&
+        (sections.size() < 9 || isValidSectionName(sections[8])) &&
+        (sections.size() < 10 || isValidSectionName(sections[9]));
+    }
+
+    function isValidSeatCode(kode) {
+      return kode is string &&
+        kode.size() >= 5 &&
+        kode.size() <= 32 &&
+        kode.matches('^[A-Za-z0-9 ]+-[1-9][0-9]*-[1-9][0-9]*$');
+    }
+
+    // ===============================================================
+    // Domain Validators (Invoked on BOTH create and update)
+    // ===============================================================
+
+    function isValidAdmin(data, adminEmail) {
+      return hasOnlyAllowedFields(['email', 'name', 'role', 'addedAt']) &&
+        hasRequiredFields(['email', 'role', 'addedAt']) &&
+        adminEmail == adminEmail.lower() &&
+        isValidEmail(data.email) &&
+        data.email == adminEmail &&
+        isValidOptionalString('name', 0, 120) &&
+        data.role == 'admin' &&
+        isValidDateString(data.addedAt);
+    }
+
+    function isValidEventConfig(data) {
+      return hasOnlyAllowedFields([
+          'eventName',
+          'venueName',
+          'eventDate',
+          'sections',
+          'rowsPerSection',
+          'seatsPerRow',
+          'layoutArrangement',
+          'status',
+          'publishedAt',
+          'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'eventName',
+          'venueName',
+          'eventDate',
+          'sections',
+          'rowsPerSection',
+          'seatsPerRow',
+          'layoutArrangement',
+          'status',
+          'publishedAt',
+          'updatedAt'
+        ]) &&
+        data.eventName is string && data.eventName.size() >= 1 && data.eventName.size() <= 150 &&
+        data.venueName is string && data.venueName.size() >= 1 && data.venueName.size() <= 150 &&
+        data.eventDate is string && data.eventDate.size() >= 1 && data.eventDate.size() <= 100 &&
+        isValidSectionsList(data.sections) &&
+        data.rowsPerSection is int && data.rowsPerSection >= 1 && data.rowsPerSection <= 30 &&
+        data.seatsPerRow is int && data.seatsPerRow >= 1 && data.seatsPerRow <= 20 &&
+        data.layoutArrangement in ['row', 'grid2x2'] &&
+        data.status in ['draft', 'published'] &&
+        (data.publishedAt == null || isValidDateString(data.publishedAt)) &&
+        isValidDateString(data.updatedAt);
+    }
+
+    // Strictly sanitized schema: blocks NIM, WhatsApp, email, university, technical role, etc.
+    function isValidPublicSeat(data, kodeKursi) {
+      return hasOnlyAllowedFields([
+          'kode',
+          'section',
+          'row',
+          'seat',
+          'nama',
+          'namaTim',
+          'noTim',
+          'pic',
+          'hadirTim',
+          'totalTim',
+          'kategori'
+        ]) &&
+        hasRequiredFields([
+          'kode',
+          'section',
+          'row',
+          'seat',
+          'nama',
+          'namaTim',
+          'noTim',
+          'pic',
+          'hadirTim',
+          'totalTim',
+          'kategori'
+        ]) &&
+        isValidSeatCode(data.kode) &&
+        data.kode == kodeKursi &&
+        isValidSectionName(data.section) &&
+        data.row is int && data.row >= 1 && data.row <= 30 &&
+        data.seat is int && data.seat >= 1 && data.seat <= 20 &&
+        data.kode == (data.section + '-' + string(data.row) + '-' + string(data.seat)) &&
+        data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 120 &&
+        data.namaTim is string && data.namaTim.size() >= 1 && data.namaTim.size() <= 120 &&
+        (data.noTim == null || (data.noTim is int && data.noTim >= 1 && data.noTim <= 10000)) &&
+        data.pic is string && data.pic.size() >= 1 && data.pic.size() <= 100 &&
+        data.hadirTim is int && data.hadirTim >= 0 && data.hadirTim <= 20 &&
+        data.totalTim is int && data.totalTim >= 0 && data.totalTim <= 20 &&
+        data.hadirTim <= data.totalTim &&
+        data.kategori in ['member', 'umum'];
+    }
+
+    function isValidTeam(data, teamDocId) {
+      return hasOnlyAllowedFields(['no', 'nama', 'pic', 'tipe', 'jumlahTerdaftar']) &&
+        hasRequiredFields(['no', 'nama', 'pic', 'tipe', 'jumlahTerdaftar']) &&
+        data.no is int && data.no >= 1 && data.no <= 10000 &&
+        string(data.no) == teamDocId &&
+        data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 120 &&
+        data.pic is string && data.pic.size() >= 1 && data.pic.size() <= 100 &&
+        data.tipe is string && data.tipe.size() >= 1 && data.tipe.size() <= 50 &&
+        data.jumlahTerdaftar is int && data.jumlahTerdaftar >= 0 && data.jumlahTerdaftar <= 50;
+    }
+
+    function isValidMember(data, memberId) {
+      return hasOnlyAllowedFields([
+          'id',
+          'nama',
+          'nim',
+          'noTim',
+          'namaTim',
+          'kategori',
+          'roleDiTim',
+          'roleTeknis',
+          'tipe',
+          'urutanImport',
+          'statusRsvp',
+          'hadir',
+          'kursi',
+          'terkunci'
+        ]) &&
+        hasRequiredFields([
+          'id',
+          'nama',
+          'nim',
+          'noTim',
+          'namaTim',
+          'kategori',
+          'roleDiTim',
+          'roleTeknis',
+          'tipe',
+          'urutanImport',
+          'statusRsvp',
+          'hadir',
+          'kursi',
+          'terkunci'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 100 &&
+        data.id == memberId &&
+        data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 120 &&
+        data.nim is string && data.nim.size() <= 50 &&
+        (data.noTim == null || (data.noTim is int && data.noTim >= 1 && data.noTim <= 10000)) &&
+        data.namaTim is string && data.namaTim.size() <= 120 &&
+        data.kategori in ['member', 'umum'] &&
+        data.roleDiTim is string && data.roleDiTim.size() <= 50 &&
+        data.roleTeknis is string && data.roleTeknis.size() <= 50 &&
+        data.tipe is string && data.tipe.size() <= 50 &&
+        data.urutanImport is int && data.urutanImport >= 0 && data.urutanImport <= 100000 &&
+        data.statusRsvp in ['rsvp_ya', 'rsvp_tidak', 'belum_rsvp'] &&
+        data.hadir is bool &&
+        (data.kursi == null || isValidSeatCode(data.kursi)) &&
+        data.terkunci is bool;
+    }
+
+    function isValidSeatVersion(data, versionId) {
+      return hasOnlyAllowedFields([
+          'id',
+          'publishedAt',
+          'publishedBy',
+          'note',
+          'seatCount',
+          'seats',
+          'memberSeatMap'
+        ]) &&
+        hasRequiredFields([
+          'id',
+          'publishedAt',
+          'publishedBy',
+          'note',
+          'seatCount',
+          'seats',
+          'memberSeatMap'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 64 &&
+        data.id == versionId &&
+        isValidDateString(data.publishedAt) &&
+        data.publishedBy is string && data.publishedBy.size() >= 1 && data.publishedBy.size() <= 254 &&
+        data.note is string && data.note.size() <= 500 &&
+        data.seatCount is int && data.seatCount >= 0 && data.seatCount <= 6000 &&
+        data.seats is map && data.seats.size() <= 6000 && data.seats.size() == data.seatCount &&
+        data.memberSeatMap is map && data.memberSeatMap.size() <= 5000;
+    }
+
+    function isValidAuditLog(data, logId) {
+      return hasOnlyAllowedFields(['id', 'actor', 'action', 'summary', 'timestamp']) &&
+        hasRequiredFields(['id', 'actor', 'action', 'summary', 'timestamp']) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 100 &&
+        data.id == logId &&
+        data.actor is string && data.actor.size() >= 1 && data.actor.size() <= 254 &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 100 &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 1000 &&
+        isValidDateString(data.timestamp);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Admin allowlist (verified existing admins only)
+    match /admins/{email} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidAdmin(request.resource.data, email);
+      allow update: if isAdmin() &&
+        isValidAdmin(request.resource.data, email) &&
+        areImmutableFieldsUnchanged(['email', 'addedAt']);
+      allow delete: if isAdmin();
+    }
+
+    // 2. Public event configuration (singleton: config/event; zero PII)
+    match /config/{docId} {
+      allow read: if docId == 'event';
+      allow create: if docId == 'event' &&
+        isAdmin() &&
+        isValidEventConfig(request.resource.data);
+      allow update: if docId == 'event' &&
+        isAdmin() &&
+        isValidEventConfig(request.resource.data);
+      allow delete: if false;
+    }
+
+    // 3. Public sanitized seating map (explicitly public read; admin-only write)
+    match /publicSeats/{kodeKursi} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidPublicSeat(request.resource.data, kodeKursi);
+      allow update: if isAdmin() && isValidPublicSeat(request.resource.data, kodeKursi);
+      allow delete: if isAdmin();
+    }
+
+    // 4. Teams master data (admin-only)
+    match /teams/{no} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidTeam(request.resource.data, no);
+      allow update: if isAdmin() &&
+        isValidTeam(request.resource.data, no) &&
+        areImmutableFieldsUnchanged(['no']);
+      allow delete: if isAdmin();
+    }
+
+    // 5. Private members & RSVP/check-in roster (admin-only; contains NIM)
+    match /members/{id} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidMember(request.resource.data, id);
+      allow update: if isAdmin() &&
+        isValidMember(request.resource.data, id) &&
+        areImmutableFieldsUnchanged(['id']);
+      allow delete: if isAdmin();
+    }
+
+    // 6. Published seating snapshots for rollback (admin-only)
+    match /versions/{versionId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidSeatVersion(request.resource.data, versionId);
+      allow update: if isAdmin() &&
+        isValidSeatVersion(request.resource.data, versionId) &&
+        areImmutableFieldsUnchanged(['id', 'publishedAt', 'publishedBy']);
+      allow delete: if isAdmin();
+    }
+
+    // 7. Append-only audit trail (admin read & create only; immutable)
+    match /auditLogs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidAuditLog(request.resource.data, logId);
+      allow update, delete: if false;
+    }
+
+    // 8. Default catch-all deny for all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

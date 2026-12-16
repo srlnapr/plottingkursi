@@ -1,0 +1,88 @@
+@import "tailwindcss";
+
+:root {
+  --bg-page: #fafaf8;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f3f4f6;
+  --border-hairline: rgba(20, 22, 25, 0.1);
+  --border-strong: rgba(20, 22, 25, 0.22);
+  --text-primary: #141619;
+  --text-secondary: #4b5563;
+  --text-muted: #6b7280;
+  --accent: #1a73e8;
+  --accent-hover: #1557b0;
+  --accent-soft: #dbeafe;
+  --accent-soft-ink: #1e40af;
+  --seat-occupied-bg: #e5e7eb;
+  --seat-occupied-border: #d1d5db;
+  --seat-occupied-ink: #6b7280;
+  --seat-empty-bg: #ffffff;
+  --seat-empty-border: rgba(20, 22, 25, 0.12);
+}
+
+.high-contrast {
+  --bg-page: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f1f5f9;
+  --border-hairline: #111827;
+  --border-strong: #000000;
+  --text-primary: #000000;
+  --text-secondary: #111827;
+  --text-muted: #374151;
+  --accent: #0044cc;
+  --accent-hover: #003399;
+  --accent-soft: #fde047;
+  --accent-soft-ink: #000000;
+  --seat-occupied-bg: #d1d5db;
+  --seat-occupied-border: #374151;
+  --seat-occupied-ink: #111827;
+  --seat-empty-bg: #ffffff;
+  --seat-empty-border: #4b5563;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  font-family: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono-tabular {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-section-break {
+    page-break-after: always;
+    break-after: page;
+  }
+  .print-section-break:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+}
