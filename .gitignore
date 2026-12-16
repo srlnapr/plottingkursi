@@ -13,3 +13,5 @@ coverage
 .local-demo-db.json
 *.tsbuildinfo
 next-env.d.ts
+
+.vercel
