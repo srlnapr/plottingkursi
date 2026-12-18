@@ -8,7 +8,7 @@ import {
 import { generatePrdDemoDataset } from "./demo-data";
 
 describe("CSV parsing & PRD data integrity", () => {
-  it("loads exact sanitized sheet dataset counts (295 members, 97 teams, 116 RSVP member + 8 Umum = 124 seated)", () => {
+  it("loads exact sanitized sheet dataset counts (295 members, 97 teams, 147 RSVP member + 11 Umum = 158 seated)", () => {
     const demo = generatePrdDemoDataset();
     const regularMembers = demo.members.filter((m) => m.kategori === "member");
     const umumMembers = demo.members.filter((m) => m.kategori === "umum");
@@ -17,9 +17,14 @@ describe("CSV parsing & PRD data integrity", () => {
     expect(demo.teams.filter((t) => t.tipe === "Tim")).toHaveLength(71);
     expect(demo.teams.filter((t) => t.tipe === "Individual")).toHaveLength(26);
     expect(demo.teams.filter((t) => t.jumlahTerdaftar === 4)).toHaveLength(4);
-    expect(regularMembers.filter((m) => m.statusRsvp === "rsvp_ya")).toHaveLength(116);
-    expect(umumMembers).toHaveLength(8);
-    expect(Object.keys(demo.publicSeats)).toHaveLength(124);
+    expect(regularMembers.filter((m) => m.statusRsvp === "rsvp_ya")).toHaveLength(147);
+    expect(umumMembers).toHaveLength(11);
+    expect(Object.keys(demo.publicSeats)).toHaveLength(158);
+    // Verify notrezz alias resolved to Rezfatih Dhita Putra in Tim Apik Jos (complete 3/3)
+    const rez = regularMembers.find((m) => m.nama === "Rezfatih Dhita Putra");
+    expect(rez?.namaTim).toBe("Tim Apik Jos");
+    expect(rez?.statusRsvp).toBe("rsvp_ya");
+    expect(rez?.kursi).toBeTruthy();
   });
 
   it("strips sensitive columns on Data Member import and normalizes team matching", () => {

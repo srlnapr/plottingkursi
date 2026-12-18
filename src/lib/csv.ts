@@ -140,10 +140,17 @@ const COMMON_GIVEN_TOKENS = new Set([
   "achmad",
 ]);
 
+const KNOWN_BEVY_NAME_ALIASES: Record<string, string> = {
+  notrezz: "rezfatih dhita putra",
+  "tekaje satu": "rizqi zidhani maula",
+};
+
 function scoreNameMatch(candidateRaw: string, memberName: string): number {
   const cNorm = normalizePersonName(candidateRaw);
   const mNorm = normalizePersonName(memberName);
   if (!cNorm || !mNorm) return 0;
+  const aliased = KNOWN_BEVY_NAME_ALIASES[cNorm];
+  if (aliased && aliased === mNorm) return 100;
   if (cNorm === mNorm) return 100;
 
   // Compact match ignoring spaces ("z faniafrasinta" vs "fania frasinta", "mirzaazkan" vs "mirza azka nashrullah")
@@ -694,16 +701,35 @@ export function parseRsvpOrCheckinCsv(
       }
     }
 
-    // 4. Optional ephemeral masked-email fallback (in-memory only, handles Bevy nicknames like "KAKA Qamar" / "tekaje satu")
+    // 4. Optional ephemeral masked-email fallback (in-memory only).
+    // Guard against random length collisions between unrelated full names (e.g. two different
+    // 3-4 word names both having m****************@gmail.com): require that the target member
+    // hasn't already been matched by another RSVP row, AND either shares a distinctive token
+    // (like "Fahri" in "Muhammad Fahri Putra Perkasa") or is a short <=2-word handle/nickname.
     if (!target && ephemeralMaskedEmails && maskedEmailKey) {
       const rsvpMasked = unwrapExcelFormula(row[maskedEmailKey]).trim().toLowerCase();
       if (rsvpMasked.includes("*@")) {
         const hits = regularMembers.filter(
-          (m) => ephemeralMaskedEmails.get(m.id) === rsvpMasked
+          (m) => ephemeralMaskedEmails.get(m.id) === rsvpMasked && m.statusRsvp !== "rsvp_ya"
         );
         if (hits.length === 1) {
-          target = hits[0];
-          matchedByNameTeam++;
+          const hit = hits[0];
+          const mTokens = normalizePersonName(hit.nama)
+            .split(" ")
+            .filter((t) => t.length >= 3 && !COMMON_GIVEN_TOKENS.has(t));
+          const hasDistinctiveOverlap = candidateNames.some((cname) => {
+            const cTokens = normalizePersonName(cname)
+              .split(" ")
+              .filter((t) => t.length >= 3 && !COMMON_GIVEN_TOKENS.has(t));
+            return cTokens.some((ct) => mTokens.some((mt) => tokensRoughlyEqual(ct, mt)));
+          });
+          const looksLikeShortHandle = candidateNames.some(
+            (cname) => normalizePersonName(cname).split(" ").filter(Boolean).length <= 2
+          );
+          if (hasDistinctiveOverlap || looksLikeShortHandle) {
+            target = hit;
+            matchedByNameTeam++;
+          }
         }
       }
     }

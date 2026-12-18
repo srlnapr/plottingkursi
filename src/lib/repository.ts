@@ -79,7 +79,7 @@ export async function verifyAdminEmail(email: string): Promise<boolean> {
   }
 }
 
-export const LOCAL_BROWSER_DB_KEY = "gdgoc_tup_local_db_v2";
+export const LOCAL_BROWSER_DB_KEY = "gdgoc_tup_local_db_v3";
 
 function readBrowserLocalState(): AdminDatasetState | null {
   if (typeof window === "undefined") return null;

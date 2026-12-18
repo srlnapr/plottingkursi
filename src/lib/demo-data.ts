@@ -12,7 +12,7 @@ import sheetSeed from "./sheet-seed.json";
 /**
  * Loads the sanitized real GDGoC TUP Onboarding dataset (from the official sheet):
  * - 295 registered members across 97 teams (71 Tim + 26 Individual; 4 teams of 4 + 93 teams of 3)
- * - 124 Bevy RSVP registrants (116 matched to Data Member + 8 Umum)
+ * - 158 Bevy RSVP registrants (147 matched to Data Member incl. notrezz -> Rezfatih Dhita Putra + 11 Umum)
  * - Strictly sanitized: zero WhatsApp, Email, Universitas, Invite Code, or WA Group Link stored.
  * - Complete teams (3/3 & 4/4) prioritized to front rows.
  */
@@ -34,8 +34,8 @@ export function generatePrdDemoDataset(): {
     ...DEFAULT_EVENT_CONFIG,
     layoutArrangement: "grid2x2",
     status: "published",
-    publishedAt: "2026-12-18T20:05:00+07:00",
-    updatedAt: "2026-12-18T20:05:00+07:00",
+    publishedAt: "2026-12-18T21:15:00+07:00",
+    updatedAt: "2026-12-18T21:15:00+07:00",
   };
 
   const assignment = assignSeats({
