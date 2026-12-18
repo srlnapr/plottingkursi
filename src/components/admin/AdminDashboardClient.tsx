@@ -54,7 +54,7 @@ import {
   isMemberAttending,
   sortMembersWithinTeam,
 } from "@/lib/seat-algorithm";
-import { exportFullVenuePng } from "@/lib/export-png";
+import { exportFullVenuePng, ExportPngMode } from "@/lib/export-png";
 import { VenueMapAdmin } from "./VenueMapAdmin";
 import { ImportPanel } from "./ImportPanel";
 import { MembersPanel } from "./MembersPanel";
@@ -690,13 +690,22 @@ export function AdminDashboardClient() {
     }
   };
 
-  const handleQuickExportPng = async () => {
+  const handleQuickExportPng = async (exportMode: ExportPngMode = "full") => {
     if (!state) return;
-    setBusyMessage("Membuat gambar PNG denah...");
+    setBusyMessage(
+      exportMode === "team_only"
+        ? "Membuat PNG denah nama tim (resolusi tinggi)..."
+        : "Membuat PNG denah lengkap (resolusi tinggi)..."
+    );
     try {
       const seats = Object.values(buildPublicSeatsMap(state.members, state.teams));
-      await exportFullVenuePng({ config: state.config, seats });
-      showToast("ok", "Denah kursi berhasil diunduh sebagai PNG.");
+      await exportFullVenuePng({ config: state.config, seats, mode: exportMode });
+      showToast(
+        "ok",
+        exportMode === "team_only"
+          ? "Denah versi nama tim saja (tanpa nama orang) berhasil diunduh."
+          : "Denah kursi lengkap berhasil diunduh sebagai PNG."
+      );
     } catch {
       showToast("warn", "Gagal membuat file PNG.");
     } finally {
@@ -1075,13 +1084,24 @@ export function AdminDashboardClient() {
                     <button
                       type="button"
                       disabled={Boolean(busyMessage)}
-                      onClick={handleQuickExportPng}
-                      title="Unduh denah lengkap sebagai PNG"
+                      onClick={() => handleQuickExportPng("team_only")}
+                      title="Unduh denah resolusi tinggi hanya nama tim (tanpa nama orang)"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium hover:bg-black/[0.03] disabled:opacity-50"
+                      style={{ borderColor: "var(--accent)", color: "var(--accent)" }}
+                    >
+                      <ImageDown className="h-3.5 w-3.5" strokeWidth={1.5} />
+                      PNG Tim Saja
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(busyMessage)}
+                      onClick={() => handleQuickExportPng("full")}
+                      title="Unduh denah lengkap (nama orang + nama tim) sebagai PNG"
                       className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium hover:bg-black/[0.03] disabled:opacity-50"
                       style={{ borderColor: "var(--border-strong)", color: "var(--text-primary)" }}
                     >
                       <ImageDown className="h-3.5 w-3.5" strokeWidth={1.5} />
-                      PNG
+                      PNG Lengkap
                     </button>
                     {state.config.status === "published" && (
                       <button

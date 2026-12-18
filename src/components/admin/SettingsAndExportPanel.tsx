@@ -16,7 +16,7 @@ import {
 import { AuditLog, EventConfig, Member, PublicSeat, SeatVersion, SectionLayoutConfig, Team } from "@/lib/types";
 import { buildPublicSeatsMap, getSectionDimensions, getTotalCapacity } from "@/lib/seat-algorithm";
 import { exportSeatingCsv } from "@/lib/csv";
-import { exportFullVenuePng, exportSingleBlockPng } from "@/lib/export-png";
+import { exportFullVenuePng, ExportPngMode, exportSingleBlockPng } from "@/lib/export-png";
 
 interface SettingsAndExportPanelProps {
   config: EventConfig;
@@ -76,6 +76,7 @@ export function SettingsAndExportPanel({
   const [layoutArrangement, setLayoutArrangement] = useState(config.layoutArrangement);
   const [saving, setSaving] = useState(false);
   const [exportingPng, setExportingPng] = useState(false);
+  const [blockPngMode, setBlockPngMode] = useState<ExportPngMode>("team_only");
   const [copiedTeamNo, setCopiedTeamNo] = useState<number | null>(null);
 
   const buildCurrentPublicSeats = (): PublicSeat[] => {
@@ -94,10 +95,10 @@ export function SettingsAndExportPanel({
     URL.revokeObjectURL(url);
   };
 
-  const handleExportFullPng = async () => {
+  const handleExportFullPng = async (mode: ExportPngMode = "full") => {
     setExportingPng(true);
     try {
-      await exportFullVenuePng({ config, seats: buildCurrentPublicSeats() });
+      await exportFullVenuePng({ config, seats: buildCurrentPublicSeats(), mode });
     } finally {
       setExportingPng(false);
     }
@@ -106,7 +107,7 @@ export function SettingsAndExportPanel({
   const handleExportBlockPng = async (section: string) => {
     setExportingPng(true);
     try {
-      await exportSingleBlockPng(config, buildCurrentPublicSeats(), section);
+      await exportSingleBlockPng(config, buildCurrentPublicSeats(), section, blockPngMode);
     } finally {
       setExportingPng(false);
     }
@@ -176,12 +177,22 @@ export function SettingsAndExportPanel({
             <button
               type="button"
               disabled={exportingPng}
-              onClick={handleExportFullPng}
+              onClick={() => handleExportFullPng("team_only")}
               className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-medium text-white disabled:opacity-50"
               style={{ backgroundColor: "var(--accent)" }}
             >
               <ImageDown className="h-4 w-4" strokeWidth={1.5} />
-              {exportingPng ? "Membuat PNG..." : "Unduh Denah Lengkap (PNG)"}
+              {exportingPng ? "Membuat PNG..." : "PNG Nama Tim Saja (HD)"}
+            </button>
+            <button
+              type="button"
+              disabled={exportingPng}
+              onClick={() => handleExportFullPng("full")}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3.5 text-xs font-medium disabled:opacity-50"
+              style={{ borderColor: "var(--accent)", color: "var(--accent)" }}
+            >
+              <ImageDown className="h-4 w-4" strokeWidth={1.5} />
+              {exportingPng ? "Membuat PNG..." : "PNG Lengkap (Nama + Tim)"}
             </button>
             <button
               type="button"
@@ -206,6 +217,16 @@ export function SettingsAndExportPanel({
             <span className="text-[11px] font-medium mr-1" style={{ color: "var(--text-muted)" }}>
               PNG per Blok:
             </span>
+            <select
+              value={blockPngMode}
+              onChange={(e) => setBlockPngMode(e.target.value as ExportPngMode)}
+              className="h-7 rounded-md border px-2 text-[11px]"
+              style={{ backgroundColor: "var(--bg-page)", borderColor: "var(--border-hairline)" }}
+              aria-label="Mode PNG per blok"
+            >
+              <option value="team_only">Nama Tim Saja</option>
+              <option value="full">Nama + Tim</option>
+            </select>
             {config.sections.map((sec) => (
               <button
                 key={sec}

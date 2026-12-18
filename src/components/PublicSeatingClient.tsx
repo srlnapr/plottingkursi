@@ -22,7 +22,7 @@ import {
   describeSeatLocation,
   getTeamCompleteness,
 } from "@/lib/seat-algorithm";
-import { exportFullVenuePng, exportSingleBlockPng } from "@/lib/export-png";
+import { exportFullVenuePng, ExportPngMode, exportSingleBlockPng } from "@/lib/export-png";
 import { AdminDatasetState, LOCAL_BROWSER_DB_KEY } from "@/lib/repository";
 import { CompletenessFilter, VenueMapPublic } from "./VenueMapPublic";
 
@@ -108,19 +108,19 @@ export function PublicSeatingClient({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [exportingPng, setExportingPng] = useState(false);
 
-  const handleExportFullPng = async () => {
+  const handleExportFullPng = async (exportMode: ExportPngMode = "full") => {
     setExportingPng(true);
     try {
-      await exportFullVenuePng({ config, seats });
+      await exportFullVenuePng({ config, seats, mode: exportMode });
     } finally {
       setExportingPng(false);
     }
   };
 
-  const handleExportBlockPng = async (section: string) => {
+  const handleExportBlockPng = async (section: string, exportMode: ExportPngMode = "full") => {
     setExportingPng(true);
     try {
-      await exportSingleBlockPng(config, seats, section);
+      await exportSingleBlockPng(config, seats, section, exportMode);
     } finally {
       setExportingPng(false);
     }
@@ -369,24 +369,44 @@ export function PublicSeatingClient({
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {isPublished && (
-              <button
-                type="button"
-                disabled={exportingPng}
-                onClick={handleExportFullPng}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors hover:bg-black/[0.03] disabled:opacity-50"
-                style={{
-                  backgroundColor: "var(--bg-surface)",
-                  borderColor: "var(--border-strong)",
-                  color: "var(--text-primary)",
-                }}
-                title="Unduh denah aula lengkap resolusi tinggi (PNG)"
-              >
-                <ImageDown className="h-4 w-4" strokeWidth={1.5} />
-                <span className="hidden sm:inline">
-                  {exportingPng ? "Membuat PNG..." : "Export PNG"}
-                </span>
-                <span className="sm:hidden">PNG</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={exportingPng}
+                  onClick={() => handleExportFullPng("team_only")}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors hover:bg-black/[0.03] disabled:opacity-50"
+                  style={{
+                    backgroundColor: "var(--bg-surface)",
+                    borderColor: "var(--accent)",
+                    color: "var(--accent)",
+                  }}
+                  title="Unduh denah resolusi tinggi hanya nama tim (tanpa nama orang)"
+                >
+                  <ImageDown className="h-4 w-4" strokeWidth={1.5} />
+                  <span className="hidden sm:inline">
+                    {exportingPng ? "Membuat..." : "PNG Tim"}
+                  </span>
+                  <span className="sm:hidden">Tim</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={exportingPng}
+                  onClick={() => handleExportFullPng("full")}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors hover:bg-black/[0.03] disabled:opacity-50"
+                  style={{
+                    backgroundColor: "var(--bg-surface)",
+                    borderColor: "var(--border-strong)",
+                    color: "var(--text-primary)",
+                  }}
+                  title="Unduh denah lengkap dengan nama member + nama tim (PNG UHD)"
+                >
+                  <ImageDown className="h-4 w-4" strokeWidth={1.5} />
+                  <span className="hidden sm:inline">
+                    {exportingPng ? "Membuat..." : "PNG Lengkap"}
+                  </span>
+                  <span className="sm:hidden">PNG</span>
+                </button>
+              </>
             )}
             <button
               type="button"

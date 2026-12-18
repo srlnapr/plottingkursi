@@ -100,7 +100,7 @@ interface VenueMapPublicProps {
   /** Click callback when Core Team / LO taps any occupied seat */
   onSelectSeat: (seat: PublicSeat) => void;
   /** Optional per-block PNG export handler */
-  onExportBlockPng?: (section: string) => void;
+  onExportBlockPng?: (section: string, mode?: "full" | "team_only") => void;
 }
 
 export function VenueMapPublic({
@@ -254,20 +254,36 @@ export function VenueMapPublic({
                 </span>
               )}
               {onExportBlockPng && (
-                <button
-                  type="button"
-                  onClick={() => onExportBlockPng(section)}
-                  className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors hover:bg-white/90"
-                  style={{
-                    backgroundColor: "rgba(255,255,255,0.75)",
-                    borderColor: "var(--border-hairline)",
-                    color: "var(--text-secondary)",
-                  }}
-                  title={`Unduh poster PNG Blok ${section}`}
-                >
-                  <ImageDown className="h-3 w-3" strokeWidth={1.5} />
-                  PNG
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => onExportBlockPng(section, "team_only")}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors hover:bg-white/90"
+                    style={{
+                      backgroundColor: "rgba(255,255,255,0.85)",
+                      borderColor: "var(--accent)",
+                      color: "var(--accent)",
+                    }}
+                    title={`Unduh poster PNG Blok ${section} (Nama Tim Saja)`}
+                  >
+                    <ImageDown className="h-3 w-3" strokeWidth={1.5} />
+                    Tim
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onExportBlockPng(section, "full")}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors hover:bg-white/90"
+                    style={{
+                      backgroundColor: "rgba(255,255,255,0.75)",
+                      borderColor: "var(--border-hairline)",
+                      color: "var(--text-secondary)",
+                    }}
+                    title={`Unduh poster PNG Blok ${section} (Nama + Tim)`}
+                  >
+                    <ImageDown className="h-3 w-3" strokeWidth={1.5} />
+                    PNG
+                  </button>
+                </div>
               )}
             </div>
           )}
