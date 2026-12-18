@@ -415,35 +415,35 @@ export async function exportFullVenuePng({
     ctx.textAlign = "left";
   };
 
-  // Right wall landmarks top to bottom
-  drawWallBox(roomY + 22, 118, "PINTU MASUK", "Akses utama", {
+  // Right wall landmarks top to bottom (generic labels on team_only export for sharing with members)
+  drawWallBox(roomY + 22, 118, "PINTU MASUK", isTeamOnly ? "" : "Akses utama", {
     bg: "#dbeafe",
     border: "#1a73e8",
     text: "#1e40af",
     lw: 3,
   });
-  drawWallBox(roomY + 340, 220, "STAND 1", "Inxora", {
+  drawWallBox(roomY + 340, 220, "STAND 1", isTeamOnly ? "" : "Inxora", {
     bg: "#fafaf8",
     border: "#475569",
     text: "#0f172a",
   });
-  drawWallBox(roomY + 590, 220, "STAND 2", "Penelitian Pak Yudha", {
+  drawWallBox(roomY + 590, 220, "STAND 2", isTeamOnly ? "" : "Penelitian Pak Yudha", {
     bg: "#fafaf8",
     border: "#475569",
     text: "#0f172a",
   });
-  drawWallBox(roomY + 900, 125, "PINTU KELUAR", "Sisi kanan bawah", {
+  drawWallBox(roomY + 900, 125, "PINTU KELUAR", isTeamOnly ? "" : "Sisi kanan bawah", {
     bg: "#f1f5f9",
     border: "#475569",
     text: "#0f172a",
   });
-  drawWallBox(roomY + roomH - 220, 198, "MEJA", "Merchandise", {
+  drawWallBox(roomY + roomH - 220, 198, "MEJA", isTeamOnly ? "" : "Merchandise", {
     bg: "#fafaf8",
     border: "#475569",
     text: "#0f172a",
   });
 
-  // Top Stage (PANGGUNG · 2 Kursi Speaker) + 6 VIP Front Chairs
+  // Top Stage + 6 VIP Front Chairs
   const stageW = 940;
   const stageX = interiorX + (interiorW - stageW) / 2;
   const stageY = roomY + 22;
@@ -458,26 +458,31 @@ export async function exportFullVenuePng({
 
   ctx.textAlign = "center";
   ctx.fillStyle = "#0f172a";
-  ctx.font = '700 22px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText("PANGGUNG · 2 Kursi Speaker", stageX + stageW / 2, stageY + 33);
+  if (isTeamOnly) {
+    ctx.font = '700 26px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText("PANGGUNG", stageX + stageW / 2, stageY + stageH / 2 + 9);
+  } else {
+    ctx.font = '700 22px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText("PANGGUNG · 2 Kursi Speaker", stageX + stageW / 2, stageY + 33);
 
-  const spkW = 128;
-  const spkGap = 28;
-  const spkStartX = stageX + (stageW - (2 * spkW + spkGap)) / 2;
-  ["Speaker 1", "Speaker 2"].forEach((lbl, k) => {
-    const ex = spkStartX + k * (spkW + spkGap);
-    drawRoundedRect(ctx, ex, stageY + 46, spkW, 35, 8);
-    ctx.fillStyle = "#ffffff";
-    ctx.fill();
-    ctx.strokeStyle = "#94a3b8";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.fillStyle = "#334155";
-    ctx.font = '600 14px "JetBrains Mono", monospace';
-    ctx.fillText(lbl, ex + spkW / 2, stageY + 69);
-  });
+    const spkW = 128;
+    const spkGap = 28;
+    const spkStartX = stageX + (stageW - (2 * spkW + spkGap)) / 2;
+    ["Speaker 1", "Speaker 2"].forEach((lbl, k) => {
+      const ex = spkStartX + k * (spkW + spkGap);
+      drawRoundedRect(ctx, ex, stageY + 46, spkW, 35, 8);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = "#334155";
+      ctx.font = '600 14px "JetBrains Mono", monospace';
+      ctx.fillText(lbl, ex + spkW / 2, stageY + 69);
+    });
+  }
 
-  // 6 VIP chairs below stage
+  // 6 VIP chairs below stage (hide individual VIP names in team_only shareable export)
   const vipW = 148;
   const vipGap = 14;
   const vipTotalW = VIP_FRONT_ROW.length * vipW + (VIP_FRONT_ROW.length - 1) * vipGap;
@@ -491,13 +496,19 @@ export async function exportFullVenuePng({
     ctx.strokeStyle = "#cbd5e1";
     ctx.lineWidth = 1.5;
     ctx.stroke();
-    ctx.fillStyle = "#0f172a";
-    ctx.font = '700 14px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText(vip.name, vx + vipW / 2, vipY + (vip.role ? 18 : 26));
-    if (vip.role) {
-      ctx.fillStyle = "#64748b";
-      ctx.font = '500 12px "Plus Jakarta Sans", system-ui, sans-serif';
-      ctx.fillText(vip.role, vx + vipW / 2, vipY + 35);
+    if (isTeamOnly) {
+      ctx.fillStyle = "#475569";
+      ctx.font = '700 14px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillText("VIP", vx + vipW / 2, vipY + 26);
+    } else {
+      ctx.fillStyle = "#0f172a";
+      ctx.font = '700 14px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillText(vip.name, vx + vipW / 2, vipY + (vip.role ? 18 : 26));
+      if (vip.role) {
+        ctx.fillStyle = "#64748b";
+        ctx.font = '500 12px "Plus Jakarta Sans", system-ui, sans-serif';
+        ctx.fillText(vip.role, vx + vipW / 2, vipY + 35);
+      }
     }
   });
   ctx.textAlign = "left";
