@@ -481,17 +481,57 @@ export function AdminDashboardClient() {
 
   const handleApplyMemberImport = async (teams: Team[], members: Member[], summary: string) => {
     if (!state) return;
+    // Preserve existing RSVP & check-in flags for matching members so re-uploading Data Member doesn't wipe RSVPs
+    const existingByNim = new Map<string, Member>();
+    const existingByName = new Map<string, Member>();
+    for (const old of state.members) {
+      if (old.kategori !== "member") continue;
+      if (old.nim) existingByNim.set(old.nim.trim().toLowerCase(), old);
+      existingByName.set(old.nama.trim().toLowerCase(), old);
+    }
+
+    const mergedRegular = members.map((m) => {
+      const prev =
+        (m.nim ? existingByNim.get(m.nim.trim().toLowerCase()) : undefined) ??
+        existingByName.get(m.nama.trim().toLowerCase());
+      if (!prev) return m;
+      return {
+        ...m,
+        statusRsvp: prev.statusRsvp,
+        hadir: prev.hadir,
+      };
+    });
+
+    const existingUmum = state.members.filter((m) => m.kategori === "umum");
+    const combinedMembers = [...mergedRegular, ...existingUmum];
+
+    const auto = assignSeats({
+      members: combinedMembers,
+      teams,
+      layout: state.config,
+      attendanceFilter,
+      mode: "full_reassign",
+    });
+    const seatedMembers = combinedMembers.map((m) => ({
+      ...m,
+      kursi: auto.memberSeats[m.id] ?? null,
+    }));
+
     const next = await saveTeamsAndMembers(
       state,
       teams,
-      members,
+      seatedMembers,
       actorEmail,
       "import_members",
-      summary
+      `${summary} · Otomatis tersusun ${auto.stats.seatedCount} kursi`
     );
     setState(next);
-    setUnseated([]);
-    showToast("ok", summary);
+    setUnseated(auto.unseated);
+    setActiveTab("seating");
+    showToast(
+      "ok",
+      `${summary}. Denah langsung diperbarui (${auto.stats.seatedCount} kursi). Klik 'Publikasikan' untuk tampilkan ke halaman Core Team.`
+    );
   };
 
   const handleApplyRsvpImport = async (
@@ -500,19 +540,44 @@ export function AdminDashboardClient() {
     summary: string
   ) => {
     if (!state) return;
+    const nextFilter: AttendanceFilter =
+      mode === "checkin" ? "rsvp_ya_atau_hadir" : "rsvp_ya";
+    // For new RSVP import before event, re-plot cleanly so newly added & complete teams sit in priority order;
+    // for H-day check-in, use fill_gaps so published seats don't shift.
+    const nextAssignMode: AssignmentMode = mode === "checkin" ? "fill_gaps" : "full_reassign";
+    const reservedSeatCodes =
+      nextAssignMode === "fill_gaps" ? new Set(Object.keys(state.publicSeats)) : undefined;
+
+    const auto = assignSeats({
+      members: updatedMembers,
+      teams: state.teams,
+      layout: state.config,
+      attendanceFilter: nextFilter,
+      mode: nextAssignMode,
+      reservedSeatCodes,
+    });
+
+    const seatedMembers = updatedMembers.map((m) => ({
+      ...m,
+      kursi: auto.memberSeats[m.id] ?? null,
+    }));
+
     const next = await saveMembersOnly(
       state,
-      updatedMembers,
+      seatedMembers,
       actorEmail,
       mode === "rsvp" ? "import_rsvp" : "import_checkin",
-      summary
+      `${summary} · Otomatis tersusun ${auto.stats.seatedCount} kursi`
     );
     setState(next);
-    if (mode === "checkin") {
-      setAttendanceFilter("rsvp_ya_atau_hadir");
-      setAssignmentMode("fill_gaps");
-    }
-    showToast("ok", summary);
+    setUnseated(auto.unseated);
+    setAttendanceFilter(nextFilter);
+    setAssignmentMode(nextAssignMode);
+    setActiveTab("seating");
+    showToast(
+      auto.stats.unseatedCount > 0 ? "warn" : "ok",
+      `${summary}. Denah langsung diperbarui (${auto.stats.seatedCount}/${auto.stats.totalCapacity} kursi). Klik 'Publikasikan' untuk tampilkan ke halaman Core Team.`
+    );
   };
 
   const handleToggleCheckin = async (memberId: string) => {

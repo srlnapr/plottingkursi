@@ -54,11 +54,16 @@ export function ImportPanel({
   const [rsvpPreview, setRsvpPreview] = useState<{
     mode: "rsvp" | "checkin";
     result: RsvpImportResult;
+    fileName: string;
+    replaceExistingRsvp: boolean;
   } | null>(null);
+  const [lastRsvpRawText, setLastRsvpRawText] = useState<string>("");
+  const [importError, setImportError] = useState<string | null>(null);
 
   const [saving, setSaving] = useState(false);
 
   const handleReadFile = (file: File, onLoaded: (text: string) => void) => {
+    setImportError(null);
     const reader = new FileReader();
     reader.onload = () => {
       onLoaded(String(reader.result ?? ""));
@@ -90,10 +95,34 @@ export function ImportPanel({
     }
   };
 
+  const runRsvpPreview = (
+    text: string,
+    mode: "rsvp" | "checkin",
+    fileName: string,
+    replaceExistingRsvp: boolean
+  ) => {
+    // When replacing previous RSVP list (e.g. fresh full Bevy export), reset prior rsvp_ya and old Umum before matching
+    const baseMembers =
+      mode === "rsvp" && replaceExistingRsvp
+        ? currentMembers
+            .filter((m) => m.kategori === "member")
+            .map((m) => ({ ...m, statusRsvp: "belum_rsvp" as const }))
+        : currentMembers;
+
+    const result = parseRsvpOrCheckinCsv(text, baseMembers, mode, ephemeralMaskedEmails);
+    if (result.totalRows === 0 && result.issues.length > 0) {
+      setImportError(result.issues[0].message);
+      setRsvpPreview(null);
+      return;
+    }
+    setImportError(null);
+    setRsvpPreview({ mode, result, fileName, replaceExistingRsvp });
+  };
+
   const handleRsvpFile = (file: File, mode: "rsvp" | "checkin") => {
     handleReadFile(file, (text) => {
-      const result = parseRsvpOrCheckinCsv(text, currentMembers, mode, ephemeralMaskedEmails);
-      setRsvpPreview({ mode, result });
+      setLastRsvpRawText(text);
+      runRsvpPreview(text, mode, file.name, mode === "rsvp");
     });
   };
 
@@ -227,6 +256,7 @@ export function ImportPanel({
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];
+                e.target.value = "";
                 if (!file) return;
                 handleReadFile(file, (text) => {
                   setTeamsCsvText(text);
@@ -258,6 +288,7 @@ export function ImportPanel({
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];
+                e.target.value = "";
                 if (!file) return;
                 handleReadFile(file, (text) => {
                   setMembersCsvText(text);
@@ -382,6 +413,7 @@ export function ImportPanel({
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];
+                e.target.value = "";
                 if (file) handleRsvpFile(file, "rsvp");
               }}
             />
@@ -404,11 +436,19 @@ export function ImportPanel({
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];
+                e.target.value = "";
                 if (file) handleRsvpFile(file, "checkin");
               }}
             />
           </label>
         </div>
+
+        {importError && (
+          <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.5} />
+            <span>{importError}</span>
+          </div>
+        )}
 
         {rsvpPreview && (
           <div
@@ -419,20 +459,42 @@ export function ImportPanel({
             }}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-4 text-xs">
-                <span className="font-semibold">
-                  {rsvpPreview.mode === "rsvp" ? "Pratinjau RSVP" : "Pratinjau Presensi Hari H"}
-                </span>
-                <span>
-                  Cocok NIM: <strong className="tabular-nums">{rsvpPreview.result.matchedByNim}</strong>
-                </span>
-                <span>
-                  Cocok Nama+Tim:{" "}
-                  <strong className="tabular-nums">{rsvpPreview.result.matchedByNameTeam}</strong>
-                </span>
-                <span>
-                  Umum baru: <strong className="tabular-nums">{rsvpPreview.result.newUmum.length}</strong>
-                </span>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <span className="font-semibold">
+                    {rsvpPreview.mode === "rsvp" ? "Pratinjau RSVP" : "Pratinjau Presensi Hari H"} (
+                    {rsvpPreview.fileName})
+                  </span>
+                  <span>
+                    Total baris: <strong className="tabular-nums">{rsvpPreview.result.totalRows}</strong>
+                  </span>
+                  <span>
+                    Cocok member:{" "}
+                    <strong className="tabular-nums">
+                      {rsvpPreview.result.matchedByNim + rsvpPreview.result.matchedByNameTeam}
+                    </strong>
+                  </span>
+                  <span>
+                    Umum: <strong className="tabular-nums">{rsvpPreview.result.newUmum.length}</strong>
+                  </span>
+                </div>
+                {rsvpPreview.mode === "rsvp" && (
+                  <label className="inline-flex items-center gap-2 text-[11px] cursor-pointer" style={{ color: "var(--text-secondary)" }}>
+                    <input
+                      type="checkbox"
+                      checked={rsvpPreview.replaceExistingRsvp}
+                      onChange={(e) => {
+                        runRsvpPreview(
+                          lastRsvpRawText,
+                          "rsvp",
+                          rsvpPreview.fileName,
+                          e.target.checked
+                        );
+                      }}
+                    />
+                    <span>Ganti daftar RSVP lama dengan CSV terbaru ini (disarankan untuk ekspor penuh Bevy)</span>
+                  </label>
+                )}
               </div>
 
               <button
@@ -442,7 +504,7 @@ export function ImportPanel({
                 className="h-9 rounded-lg px-4 text-xs font-medium text-white disabled:opacity-50"
                 style={{ backgroundColor: "var(--accent)" }}
               >
-                {saving ? "Menyimpan..." : "Terapkan ke Data Member"}
+                {saving ? "Memproses..." : "Terapkan & Susun Kursi Otomatis"}
               </button>
             </div>
 

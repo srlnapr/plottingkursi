@@ -23,6 +23,7 @@ import {
   getTeamCompleteness,
 } from "@/lib/seat-algorithm";
 import { exportFullVenuePng, exportSingleBlockPng } from "@/lib/export-png";
+import { AdminDatasetState, LOCAL_BROWSER_DB_KEY } from "@/lib/repository";
 import { CompletenessFilter, VenueMapPublic } from "./VenueMapPublic";
 
 interface PublicSeatingClientProps {
@@ -55,12 +56,43 @@ function formatIndonesianDateTime(iso: string | null): string {
 }
 
 export function PublicSeatingClient({
-  config,
-  seats,
+  config: serverConfig,
+  seats: serverSeats,
   mode,
   initialSeatCode = null,
   initialTeamNo = null,
 }: PublicSeatingClientProps) {
+  const [liveConfig, setLiveConfig] = useState<EventConfig>(serverConfig);
+  const [liveSeats, setLiveSeats] = useState<PublicSeat[]>(serverSeats);
+
+  // In demo/local mode (without Firebase env vars), reflect Admin publishes stored in browser localStorage immediately
+  useEffect(() => {
+    if (mode !== "demo") return;
+    const syncFromLocalStorage = () => {
+      try {
+        const raw = localStorage.getItem(LOCAL_BROWSER_DB_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as AdminDatasetState;
+        if (parsed?.config && parsed?.publicSeats) {
+          setLiveConfig(parsed.config);
+          setLiveSeats(
+            parsed.config.status === "published" ? Object.values(parsed.publicSeats) : []
+          );
+        }
+      } catch {
+        // Ignore
+      }
+    };
+    syncFromLocalStorage();
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === LOCAL_BROWSER_DB_KEY) syncFromLocalStorage();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [mode]);
+
+  const config = liveConfig;
+  const seats = liveSeats;
   const isPublished = config.status === "published";
 
   const [searchMode, setSearchMode] = useState<"name" | "nim">("name");

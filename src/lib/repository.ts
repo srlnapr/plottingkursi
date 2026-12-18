@@ -79,11 +79,49 @@ export async function verifyAdminEmail(email: string): Promise<boolean> {
   }
 }
 
+export const LOCAL_BROWSER_DB_KEY = "gdgoc_tup_local_db_v2";
+
+function readBrowserLocalState(): AdminDatasetState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(LOCAL_BROWSER_DB_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AdminDatasetState;
+    if (parsed && parsed.config && Array.isArray(parsed.members)) {
+      return parsed;
+    }
+  } catch {
+    // Ignore storage corruption
+  }
+  return null;
+}
+
+function writeBrowserLocalState(state: AdminDatasetState): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(LOCAL_BROWSER_DB_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
 export async function loadAdminState(): Promise<AdminDatasetState> {
   if (!isFirebaseConfigured) {
+    const cached = readBrowserLocalState();
+    if (cached) {
+      // Sync browser state back to server local-store opportunistically
+      void fetch("/api/local-store", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ state: cached }),
+      }).catch(() => {});
+      return cached;
+    }
     const res = await fetch("/api/local-store", { cache: "no-store" });
     if (!res.ok) throw new Error("Gagal memuat data lokal.");
-    return (await res.json()) as AdminDatasetState;
+    const serverState = (await res.json()) as AdminDatasetState;
+    writeBrowserLocalState(serverState);
+    return serverState;
   }
 
   const db = getFirebaseDb();
@@ -131,17 +169,28 @@ export async function loadAdminState(): Promise<AdminDatasetState> {
 }
 
 async function persistLocalState(state: AdminDatasetState): Promise<void> {
-  const res = await fetch("/api/local-store", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ state }),
-  });
-  if (!res.ok) throw new Error("Gagal menyimpan perubahan ke local store.");
+  writeBrowserLocalState(state);
+  try {
+    await fetch("/api/local-store", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ state }),
+    });
+  } catch {
+    // Browser localStorage already persisted the state even if serverless /tmp is ephemeral
+  }
 }
 
 export async function resetDemoData(): Promise<AdminDatasetState> {
   if (isFirebaseConfigured) {
     throw new Error("Reset demo hanya tersedia di mode lokal.");
+  }
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.removeItem(LOCAL_BROWSER_DB_KEY);
+    } catch {
+      // Ignore
+    }
   }
   const res = await fetch("/api/local-store", {
     method: "POST",
@@ -149,7 +198,9 @@ export async function resetDemoData(): Promise<AdminDatasetState> {
     body: JSON.stringify({ action: "reset" }),
   });
   if (!res.ok) throw new Error("Gagal mereset data demo.");
-  return (await res.json()) as AdminDatasetState;
+  const fresh = (await res.json()) as AdminDatasetState;
+  writeBrowserLocalState(fresh);
+  return fresh;
 }
 
 export async function saveConfigUpdate(
