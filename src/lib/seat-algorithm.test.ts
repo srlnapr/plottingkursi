@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { assignSeats, buildPublicSeat, parseSeatCode } from "./seat-algorithm";
-import { DEFAULT_EVENT_CONFIG, Member, Team } from "./types";
+import { assignSeats, buildPublicSeat, getTotalCapacity, parseSeatCode } from "./seat-algorithm";
+import { DEFAULT_EVENT_CONFIG, EventConfig, Member, Team } from "./types";
+
+const UNIFORM_192_LAYOUT: Pick<EventConfig, "sections" | "rowsPerSection" | "seatsPerRow"> = {
+  sections: ["A", "B", "C", "D"],
+  rowsPerSection: 8,
+  seatsPerRow: 6,
+};
 
 function makeMember(partial: Partial<Member> & { id: string; nama: string }): Member {
   return {
@@ -54,7 +60,7 @@ describe("assignSeats - PRD acceptance criteria", () => {
     const result = assignSeats({
       members,
       teams,
-      layout: DEFAULT_EVENT_CONFIG,
+      layout: UNIFORM_192_LAYOUT,
       attendanceFilter: "rsvp_ya",
       mode: "full_reassign",
     });
@@ -129,7 +135,7 @@ describe("assignSeats - PRD acceptance criteria", () => {
     const result = assignSeats({
       members,
       teams,
-      layout: DEFAULT_EVENT_CONFIG,
+      layout: UNIFORM_192_LAYOUT,
       attendanceFilter: "rsvp_ya",
       mode: "full_reassign",
     });
@@ -169,7 +175,7 @@ describe("assignSeats - PRD acceptance criteria", () => {
     const result = assignSeats({
       members,
       teams,
-      layout: DEFAULT_EVENT_CONFIG,
+      layout: UNIFORM_192_LAYOUT,
       attendanceFilter: "rsvp_ya",
       mode: "full_reassign",
     });
@@ -206,7 +212,7 @@ describe("assignSeats - PRD acceptance criteria", () => {
     const result = assignSeats({
       members,
       teams,
-      layout: DEFAULT_EVENT_CONFIG,
+      layout: UNIFORM_192_LAYOUT,
       attendanceFilter: "rsvp_ya",
       mode: "full_reassign",
     });
@@ -237,7 +243,7 @@ describe("assignSeats - PRD acceptance criteria", () => {
     const result = assignSeats({
       members,
       teams,
-      layout: DEFAULT_EVENT_CONFIG,
+      layout: UNIFORM_192_LAYOUT,
       attendanceFilter: "rsvp_ya_atau_hadir",
       mode: "fill_gaps",
     });
@@ -266,7 +272,7 @@ describe("assignSeats - PRD acceptance criteria", () => {
     const result = assignSeats({
       members,
       teams,
-      layout: DEFAULT_EVENT_CONFIG,
+      layout: UNIFORM_192_LAYOUT,
       attendanceFilter: "rsvp_ya",
       mode: "full_reassign",
     });
@@ -302,7 +308,7 @@ describe("assignSeats - PRD acceptance criteria", () => {
     const result = assignSeats({
       members,
       teams,
-      layout: DEFAULT_EVENT_CONFIG,
+      layout: UNIFORM_192_LAYOUT,
       attendanceFilter: "rsvp_ya",
       mode: "full_reassign",
     });
@@ -312,5 +318,44 @@ describe("assignSeats - PRD acceptance criteria", () => {
     expect(result.memberSeats["c3"]).toBe("A-1-3");
     expect(result.memberSeats["p1"]).toBe("A-1-4");
     expect(result.memberSeats["p3"]).toBe("A-1-6");
+  });
+
+  it("supports asymmetric per-block layout (Blok A/C 9x5=45, Blok B/D 12x4=48 -> 186 total capacity)", () => {
+    expect(getTotalCapacity(DEFAULT_EVENT_CONFIG)).toBe(186);
+
+    const teams: Team[] = [];
+    const members: Member[] = [];
+    // 31 teams of 3 = 93 attending -> Blok A takes 15 teams (45 seats = 5 rows x 9), Blok B takes 16 teams (48 seats = 4 rows x 12)
+    for (let t = 1; t <= 31; t++) {
+      teams.push({ no: t, nama: `Tim ${t}`, pic: "-", tipe: "Tim", jumlahTerdaftar: 3 });
+      for (let m = 0; m < 3; m++) {
+        members.push(
+          makeMember({
+            id: `as-${t}-${m}`,
+            nama: `M ${t}-${m}`,
+            noTim: t,
+            namaTim: `Tim ${t}`,
+            roleDiTim: m === 0 ? "Leader" : "Anggota",
+            urutanImport: t * 10 + m,
+          })
+        );
+      }
+    }
+
+    const result = assignSeats({
+      members,
+      teams,
+      layout: DEFAULT_EVENT_CONFIG,
+      attendanceFilter: "rsvp_ya",
+      mode: "full_reassign",
+    });
+
+    expect(result.stats.totalCapacity).toBe(186);
+    expect(result.stats.seatedCount).toBe(93);
+    expect(result.stats.usedRows).toBe(9); // 5 rows in A + 4 rows in B = 9 rows!
+    // Team 15 ends at A-5-9; Team 16 starts at B-1-1; Team 31 ends at B-4-12
+    expect(result.memberSeats["as-15-2"]).toBe("A-5-9");
+    expect(result.memberSeats["as-16-0"]).toBe("B-1-1");
+    expect(result.memberSeats["as-31-2"]).toBe("B-4-12");
   });
 });

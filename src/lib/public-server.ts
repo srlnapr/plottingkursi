@@ -30,6 +30,21 @@ function sanitizePublicSeat(raw: Record<string, unknown>): PublicSeat | null {
 
 function sanitizeEventConfig(raw: Record<string, unknown> | undefined): EventConfig {
   if (!raw) return DEFAULT_EVENT_CONFIG;
+  let sectionConfigs: EventConfig["sectionConfigs"] = DEFAULT_EVENT_CONFIG.sectionConfigs;
+  if (raw.sectionConfigs && typeof raw.sectionConfigs === "object" && !Array.isArray(raw.sectionConfigs)) {
+    const parsedMap: Record<string, { rows: number; seatsPerRow: number }> = {};
+    for (const [k, v] of Object.entries(raw.sectionConfigs as Record<string, unknown>)) {
+      if (v && typeof v === "object") {
+        const entry = v as { rows?: unknown; seatsPerRow?: unknown };
+        if (typeof entry.rows === "number" && typeof entry.seatsPerRow === "number") {
+          parsedMap[k] = { rows: entry.rows, seatsPerRow: entry.seatsPerRow };
+        }
+      }
+    }
+    if (Object.keys(parsedMap).length > 0) {
+      sectionConfigs = parsedMap;
+    }
+  }
   return {
     eventName: typeof raw.eventName === "string" ? raw.eventName : DEFAULT_EVENT_CONFIG.eventName,
     venueName: typeof raw.venueName === "string" ? raw.venueName : DEFAULT_EVENT_CONFIG.venueName,
@@ -42,7 +57,8 @@ function sanitizeEventConfig(raw: Record<string, unknown> | undefined): EventCon
       typeof raw.rowsPerSection === "number" ? raw.rowsPerSection : DEFAULT_EVENT_CONFIG.rowsPerSection,
     seatsPerRow:
       typeof raw.seatsPerRow === "number" ? raw.seatsPerRow : DEFAULT_EVENT_CONFIG.seatsPerRow,
-    layoutArrangement: raw.layoutArrangement === "grid2x2" ? "grid2x2" : "row",
+    sectionConfigs,
+    layoutArrangement: raw.layoutArrangement === "row" ? "row" : "grid2x2",
     status: raw.status === "published" ? "published" : "draft",
     publishedAt: typeof raw.publishedAt === "string" ? raw.publishedAt : null,
     updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : DEFAULT_EVENT_CONFIG.updatedAt,

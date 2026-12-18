@@ -5,14 +5,21 @@ export type MemberCategory = "member" | "umum";
 export type AttendanceFilter = "rsvp_ya" | "rsvp_ya_atau_hadir" | "hadir_saja";
 export type AssignmentMode = "fill_gaps" | "full_reassign";
 
+export interface SectionLayoutConfig {
+  rows: number;
+  seatsPerRow: number;
+}
+
 export interface EventConfig {
   eventName: string;
   venueName: string;
   eventDate: string;
   sections: string[]; // e.g. ["A", "B", "C", "D"]
-  rowsPerSection: number; // default 8
-  seatsPerRow: number; // default 6
-  layoutArrangement: LayoutArrangement; // default "row"
+  rowsPerSection: number; // fallback default (5)
+  seatsPerRow: number; // fallback default (9)
+  /** Optional per-block dimensions (e.g. A/C: 9x5=45, B/D: 12x4=48) */
+  sectionConfigs?: Record<string, SectionLayoutConfig>;
+  layoutArrangement: LayoutArrangement; // default "grid2x2"
   status: EventPublishStatus;
   publishedAt: string | null;
   updatedAt: string;
@@ -151,8 +158,14 @@ export const DEFAULT_EVENT_CONFIG: EventConfig = {
   venueName: "Aula Rachmat Effendi",
   eventDate: "Sabtu, 19 Desember 2026",
   sections: ["A", "B", "C", "D"],
-  rowsPerSection: 8,
-  seatsPerRow: 6,
+  rowsPerSection: 5,
+  seatsPerRow: 9,
+  sectionConfigs: {
+    A: { rows: 5, seatsPerRow: 9 }, // 45 kursi (9x5)
+    B: { rows: 4, seatsPerRow: 12 }, // 48 kursi (12x4)
+    C: { rows: 5, seatsPerRow: 9 }, // 45 kursi (9x5)
+    D: { rows: 4, seatsPerRow: 12 }, // 48 kursi (12x4)
+  },
   layoutArrangement: "grid2x2",
   status: "draft",
   publishedAt: null,

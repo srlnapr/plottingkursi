@@ -26,6 +26,7 @@ rules_version = '2';
 //   - sections: list<string> (required, 1..10 items, each 1..16 alphanumeric/space chars, no hyphens)
 //   - rowsPerSection: int (required, 1..30)
 //   - seatsPerRow: int (required, 1..20)
+//   - sectionConfigs: map<string, { rows: int (1..30), seatsPerRow: int (1..20) }> (optional, 0..10 entries; keys must be valid section names; per-block asymmetric dimensions)
 //   - layoutArrangement: string (required, enum: 'row' | 'grid2x2')
 //   - status: string (required, enum: 'draft' | 'published')
 //   - publishedAt: string | null (required key, null or ISO 8601 date string <= 64 chars)
@@ -189,6 +190,34 @@ service cloud.firestore {
         (sections.size() < 10 || isValidSectionName(sections[9]));
     }
 
+    function isValidSectionLayoutEntry(entry) {
+      return entry is map &&
+        entry.keys().hasOnly(['rows', 'seatsPerRow']) &&
+        entry.keys().hasAll(['rows', 'seatsPerRow']) &&
+        entry.rows is int && entry.rows >= 1 && entry.rows <= 30 &&
+        entry.seatsPerRow is int && entry.seatsPerRow >= 1 && entry.seatsPerRow <= 20;
+    }
+
+    // Deep inspection of bounded sectionConfigs map (0..10 entries, zero extraneous/PII fields)
+    function isValidSectionConfigsEntries(cfg) {
+      let keys = cfg.keys();
+      return keys.size() <= 10 &&
+        (keys.size() < 1 || (isValidSectionName(keys[0]) && isValidSectionLayoutEntry(cfg[keys[0]]))) &&
+        (keys.size() < 2 || (isValidSectionName(keys[1]) && isValidSectionLayoutEntry(cfg[keys[1]]))) &&
+        (keys.size() < 3 || (isValidSectionName(keys[2]) && isValidSectionLayoutEntry(cfg[keys[2]]))) &&
+        (keys.size() < 4 || (isValidSectionName(keys[3]) && isValidSectionLayoutEntry(cfg[keys[3]]))) &&
+        (keys.size() < 5 || (isValidSectionName(keys[4]) && isValidSectionLayoutEntry(cfg[keys[4]]))) &&
+        (keys.size() < 6 || (isValidSectionName(keys[5]) && isValidSectionLayoutEntry(cfg[keys[5]]))) &&
+        (keys.size() < 7 || (isValidSectionName(keys[6]) && isValidSectionLayoutEntry(cfg[keys[6]]))) &&
+        (keys.size() < 8 || (isValidSectionName(keys[7]) && isValidSectionLayoutEntry(cfg[keys[7]]))) &&
+        (keys.size() < 9 || (isValidSectionName(keys[8]) && isValidSectionLayoutEntry(cfg[keys[8]]))) &&
+        (keys.size() < 10 || (isValidSectionName(keys[9]) && isValidSectionLayoutEntry(cfg[keys[9]])));
+    }
+
+    function isValidSectionConfigs(cfg) {
+      return cfg is map && cfg.size() <= 10 && isValidSectionConfigsEntries(cfg);
+    }
+
     function isValidSeatCode(kode) {
       return kode is string &&
         kode.size() >= 5 &&
@@ -219,6 +248,7 @@ service cloud.firestore {
           'sections',
           'rowsPerSection',
           'seatsPerRow',
+          'sectionConfigs',
           'layoutArrangement',
           'status',
           'publishedAt',
@@ -242,6 +272,7 @@ service cloud.firestore {
         isValidSectionsList(data.sections) &&
         data.rowsPerSection is int && data.rowsPerSection >= 1 && data.rowsPerSection <= 30 &&
         data.seatsPerRow is int && data.seatsPerRow >= 1 && data.seatsPerRow <= 20 &&
+        (!('sectionConfigs' in data) || isValidSectionConfigs(data.sectionConfigs)) &&
         data.layoutArrangement in ['row', 'grid2x2'] &&
         data.status in ['draft', 'published'] &&
         (data.publishedAt == null || isValidDateString(data.publishedAt)) &&

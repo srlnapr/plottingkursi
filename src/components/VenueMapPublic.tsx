@@ -1,15 +1,37 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { DoorOpen, ImageDown, List, LayoutGrid, Mic, Monitor, PenTool, Store } from "lucide-react";
+import {
+  ClipboardCheck,
+  DoorOpen,
+  ImageDown,
+  LayoutGrid,
+  List,
+  Mic,
+  Monitor,
+  PenTool,
+  ShoppingBag,
+  Store,
+} from "lucide-react";
 import { EventConfig, PublicSeat } from "@/lib/types";
 import {
   formatSeatCode,
+  getSectionDimensions,
   getTeamCompleteness,
+  getTotalCapacity,
   TeamCompletenessKind,
 } from "@/lib/seat-algorithm";
 
 export type CompletenessFilter = "ALL" | "COMPLETE" | "TWO" | "ONE" | "UMUM";
+
+const VIP_FRONT_ROW = [
+  { name: "Acha", role: "Lead" },
+  { name: "Nadira", role: "Speaker" },
+  { name: "Pak Hanu", role: "" },
+  { name: "Sirvanda", role: "" },
+  { name: "Pak Abed", role: "" },
+  { name: "Pak Yudha", role: "" },
+] as const;
 
 function getCompletenessBadgeColors(kind: TeamCompletenessKind): {
   bg: string;
@@ -90,9 +112,9 @@ export function VenueMapPublic({
   onSelectSeat,
   onExportBlockPng,
 }: VenueMapPublicProps) {
-  const { sections, rowsPerSection, seatsPerRow, layoutArrangement } = config;
+  const { sections, layoutArrangement } = config;
   const isGrid2x2 = layoutArrangement === "grid2x2";
-  const seatsPerBlock = rowsPerSection * seatsPerRow;
+  const totalCapacity = getTotalCapacity(config);
 
   const seatByCode = useMemo(() => {
     const map = new Map<string, PublicSeat>();
@@ -126,7 +148,13 @@ export function VenueMapPublic({
     setMobileSection(highlightedSection);
   }, [highlightedSection]);
 
+  // Compute proportional column template for 2x2 grid (e.g. 9fr vs 12fr)
+  const leftCols = getSectionDimensions(config, sections[0] ?? "A").seatsPerRow;
+  const rightCols = getSectionDimensions(config, sections[1] ?? "B").seatsPerRow;
+
   const renderSectionCard = (section: string, sectionIndex: number, compact = false) => {
+    const dim = getSectionDimensions(config, section);
+    const seatsPerBlock = dim.rows * dim.seatsPerRow;
     const hasSelected = selectedSeatCode?.startsWith(`${section}-`) ?? false;
     const hasTeammate = Array.from(teammateSeatCodes).some((c) => c.startsWith(`${section}-`));
     const zone = getBlockZoneStyle(sectionIndex, isGrid2x2);
@@ -135,6 +163,8 @@ export function VenueMapPublic({
     const filteredInBlock = occupiedInBlock
       .filter((s) => matchesActiveFilters(s))
       .sort((a, b) => (a.row !== b.row ? a.row - b.row : a.seat - b.seat));
+
+    const mobileMinWidth = Math.max(360, dim.seatsPerRow * 64 + 28);
 
     return (
       <div
@@ -161,7 +191,7 @@ export function VenueMapPublic({
               Blok {section}
             </span>
             <span className="font-mono-tabular text-[11px]" style={{ color: "var(--text-muted)" }}>
-              ({occupiedInBlock.length}/{seatsPerBlock} terisi · {seatsPerRow}×{rowsPerSection})
+              ({occupiedInBlock.length}/{seatsPerBlock} · {dim.seatsPerRow}×{dim.rows})
             </span>
           </div>
 
@@ -315,184 +345,186 @@ export function VenueMapPublic({
           </div>
         ) : (
           <div className={compact ? "overflow-x-auto -mx-1 px-1 pb-1" : ""}>
-            <div className={compact ? "min-w-[390px]" : ""}>
-            {/* Column index header (1..seatsPerRow) */}
-            <div
-              className="mb-1 grid items-center gap-1"
-              style={{
-                gridTemplateColumns: `20px repeat(${seatsPerRow}, minmax(0, 1fr))`,
-              }}
-            >
-              <span />
-              {Array.from({ length: seatsPerRow }, (_, i) => (
-                <span
-                  key={i}
-                  className="font-mono-tabular text-center text-[10px]"
-                  style={{ color: "var(--text-muted)" }}
-                >
-                  K{i + 1}
-                </span>
-              ))}
-            </div>
-
-            {/* Seat rows (Row 1 closest to stage) with member names on every occupied seat */}
-            <div className="flex flex-col gap-1">
-              {Array.from({ length: rowsPerSection }, (_, rIdx) => {
-                const rowNum = rIdx + 1;
-                return (
-                  <div
-                    key={rowNum}
-                    className="grid items-stretch gap-1"
-                    style={{
-                      gridTemplateColumns: `20px repeat(${seatsPerRow}, minmax(0, 1fr))`,
-                    }}
+            <div style={compact ? { minWidth: `${mobileMinWidth}px` } : undefined}>
+              {/* Column index header (1..dim.seatsPerRow) */}
+              <div
+                className="mb-1 grid items-center gap-1"
+                style={{
+                  gridTemplateColumns: `20px repeat(${dim.seatsPerRow}, minmax(0, 1fr))`,
+                }}
+              >
+                <span />
+                {Array.from({ length: dim.seatsPerRow }, (_, i) => (
+                  <span
+                    key={i}
+                    className="font-mono-tabular text-center text-[10px]"
+                    style={{ color: "var(--text-muted)" }}
                   >
-                    <span
-                      className="font-mono-tabular flex items-center justify-end pr-0.5 text-[10px]"
-                      style={{ color: "var(--text-muted)" }}
+                    K{i + 1}
+                  </span>
+                ))}
+              </div>
+
+              {/* Seat rows (Row 1 closest to stage) */}
+              <div className="flex flex-col gap-1">
+                {Array.from({ length: dim.rows }, (_, rIdx) => {
+                  const rowNum = rIdx + 1;
+                  return (
+                    <div
+                      key={rowNum}
+                      className="grid items-stretch gap-1"
+                      style={{
+                        gridTemplateColumns: `20px repeat(${dim.seatsPerRow}, minmax(0, 1fr))`,
+                      }}
                     >
-                      B{rowNum}
-                    </span>
+                      <span
+                        className="font-mono-tabular flex items-center justify-end pr-0.5 text-[10px]"
+                        style={{ color: "var(--text-muted)" }}
+                      >
+                        B{rowNum}
+                      </span>
 
-                    {Array.from({ length: seatsPerRow }, (_, sIdx) => {
-                      const seatNum = sIdx + 1;
-                      const code = formatSeatCode(section, rowNum, seatNum);
-                      const occupant = seatByCode.get(code);
-                      const isSelected = selectedSeatCode === code;
-                      const isTeammate = !isSelected && teammateSeatCodes.has(code);
-                      const isFilterMatch = matchesActiveFilters(occupant);
-                      const isDimmed =
-                        hasAnyFilter && !isSelected && !isTeammate && !isFilterMatch;
+                      {Array.from({ length: dim.seatsPerRow }, (_, sIdx) => {
+                        const seatNum = sIdx + 1;
+                        const code = formatSeatCode(section, rowNum, seatNum);
+                        const occupant = seatByCode.get(code);
+                        const isSelected = selectedSeatCode === code;
+                        const isTeammate = !isSelected && teammateSeatCodes.has(code);
+                        const isFilterMatch = matchesActiveFilters(occupant);
+                        const isDimmed =
+                          hasAnyFilter && !isSelected && !isTeammate && !isFilterMatch;
 
-                      const comp = occupant
-                        ? getTeamCompleteness(occupant.kategori, occupant.hadirTim, occupant.totalTim)
-                        : null;
-                      const compColors = comp ? getCompletenessBadgeColors(comp.kind) : null;
+                        const comp = occupant
+                          ? getTeamCompleteness(
+                              occupant.kategori,
+                              occupant.hadirTim,
+                              occupant.totalTim
+                            )
+                          : null;
+                        const compColors = comp ? getCompletenessBadgeColors(comp.kind) : null;
 
-                      let bg = "rgba(255, 255, 255, 0.72)";
-                      let border = "var(--seat-empty-border)";
-                      let ink = "var(--text-muted)";
+                        let bg = "rgba(255, 255, 255, 0.72)";
+                        let border = "var(--seat-empty-border)";
+                        let ink = "var(--text-muted)";
 
-                      if (isSelected) {
-                        bg = "var(--accent)";
-                        border = "var(--accent)";
-                        ink = "#ffffff";
-                      } else if (isTeammate) {
-                        bg = "var(--accent-soft)";
-                        border = "var(--accent)";
-                        ink = "var(--accent-soft-ink)";
-                      } else if (occupant) {
-                        bg = occupant.kategori === "umum" ? "#fef3c7" : "var(--bg-surface)";
-                        border =
-                          hasAnyFilter && isFilterMatch
-                            ? "var(--accent)"
-                            : "var(--border-strong)";
-                        ink = "var(--text-primary)";
-                      }
-
-                      return (
-                        <button
-                          key={code}
-                          type="button"
-                          disabled={!occupant}
-                          onClick={() => {
-                            if (occupant) onSelectSeat(occupant);
-                          }}
-                          title={
-                            occupant
-                              ? `${code} · ${occupant.nama} (${occupant.namaTim} · ${comp?.label ?? ""})`
-                              : `${code} · Kosong`
-                          }
-                          aria-label={
-                            occupant
-                              ? `Kursi ${code}, ${occupant.nama}, tim ${occupant.namaTim}, ${comp?.label ?? ""}`
-                              : `Kursi ${code} kosong`
-                          }
-                          className={`flex flex-col justify-between overflow-hidden rounded-lg border text-left transition-colors ${
-                            compact ? "min-h-[46px] p-1" : "min-h-[54px] p-1.5"
-                          } ${occupant ? "cursor-pointer hover:border-blue-600" : "cursor-default"}`}
-                          style={{
-                            backgroundColor: bg,
-                            borderColor: border,
-                            color: ink,
-                            borderWidth: isSelected || isTeammate ? "1.5px" : "1px",
-                            borderLeftWidth: occupant ? "3px" : "1px",
-                            borderLeftColor: isSelected
+                        if (isSelected) {
+                          bg = "var(--accent)";
+                          border = "var(--accent)";
+                          ink = "#ffffff";
+                        } else if (isTeammate) {
+                          bg = "var(--accent-soft)";
+                          border = "var(--accent)";
+                          ink = "var(--accent-soft-ink)";
+                        } else if (occupant) {
+                          bg = occupant.kategori === "umum" ? "#fef3c7" : "var(--bg-surface)";
+                          border =
+                            hasAnyFilter && isFilterMatch
                               ? "var(--accent)"
-                              : occupant
-                              ? compColors?.dot ?? "#6b7280"
-                              : border,
-                            opacity: isDimmed ? 0.25 : 1,
-                          }}
-                        >
-                          <div className="flex items-center justify-between gap-0.5">
-                            <span
-                              className="font-mono-tabular text-[9px] leading-none"
-                              style={{
-                                color: isSelected
-                                  ? "rgba(255,255,255,0.85)"
-                                  : "var(--text-muted)",
-                              }}
-                            >
-                              {rowNum}-{seatNum}
-                            </span>
-                            {comp && compColors && (
-                              <span
-                                className="font-mono-tabular rounded px-1 py-[1px] text-[8.5px] font-semibold leading-none"
-                                style={{
-                                  backgroundColor: isSelected
-                                    ? "rgba(255,255,255,0.22)"
-                                    : compColors.bg,
-                                  color: isSelected ? "#ffffff" : compColors.ink,
-                                }}
-                              >
-                                {comp.kind === "umum" ? "U" : comp.shortBadge}
-                              </span>
-                            )}
-                          </div>
+                              : "var(--border-strong)";
+                          ink = "var(--text-primary)";
+                        }
 
-                          {occupant ? (
-                            <div className="mt-0.5 leading-tight">
-                              <p
-                                className={`truncate font-medium ${
-                                  compact ? "text-[10px]" : "text-[11px]"
-                                }`}
-                              >
-                                {compact ? shortFirstName(occupant.nama) : occupant.nama}
-                              </p>
-                              <p
-                                className={`truncate ${compact ? "text-[8.5px]" : "text-[9px]"}`}
+                        return (
+                          <button
+                            key={code}
+                            type="button"
+                            disabled={!occupant}
+                            onClick={() => {
+                              if (occupant) onSelectSeat(occupant);
+                            }}
+                            title={
+                              occupant
+                                ? `${code} · ${occupant.nama} (${occupant.namaTim} · ${comp?.label ?? ""})`
+                                : `${code} · Kosong`
+                            }
+                            aria-label={
+                              occupant
+                                ? `Kursi ${code}, ${occupant.nama}, tim ${occupant.namaTim}, ${comp?.label ?? ""}`
+                                : `Kursi ${code} kosong`
+                            }
+                            className={`flex flex-col justify-between overflow-hidden rounded-lg border text-left transition-colors ${
+                              compact ? "min-h-[48px] p-1" : "min-h-[54px] p-1"
+                            } ${occupant ? "cursor-pointer hover:border-blue-600" : "cursor-default"}`}
+                            style={{
+                              backgroundColor: bg,
+                              borderColor: border,
+                              color: ink,
+                              borderWidth: isSelected || isTeammate ? "1.5px" : "1px",
+                              borderLeftWidth: occupant ? "3px" : "1px",
+                              borderLeftColor: isSelected
+                                ? "var(--accent)"
+                                : occupant
+                                ? compColors?.dot ?? "#6b7280"
+                                : border,
+                              opacity: isDimmed ? 0.25 : 1,
+                            }}
+                          >
+                            <div className="flex items-center justify-between gap-0.5">
+                              <span
+                                className="font-mono-tabular text-[8.5px] leading-none"
                                 style={{
                                   color: isSelected
-                                    ? "rgba(255,255,255,0.82)"
+                                    ? "rgba(255,255,255,0.85)"
                                     : "var(--text-muted)",
                                 }}
                               >
-                                {occupant.namaTim}
-                              </p>
+                                {rowNum}-{seatNum}
+                              </span>
+                              {comp && compColors && (
+                                <span
+                                  className="font-mono-tabular rounded px-1 py-[1px] text-[8px] font-semibold leading-none"
+                                  style={{
+                                    backgroundColor: isSelected
+                                      ? "rgba(255,255,255,0.22)"
+                                      : compColors.bg,
+                                    color: isSelected ? "#ffffff" : compColors.ink,
+                                  }}
+                                >
+                                  {comp.kind === "umum" ? "U" : comp.shortBadge}
+                                </span>
+                              )}
                             </div>
-                          ) : (
-                            <span
-                              className="text-[9px]"
-                              style={{ color: "var(--text-muted)" }}
-                            >
-                              —
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                );
-              })}
-            </div>
+
+                            {occupant ? (
+                              <div className="mt-0.5 leading-tight">
+                                <p className="truncate text-[10px] font-medium">
+                                  {compact ? shortFirstName(occupant.nama) : occupant.nama}
+                                </p>
+                                <p
+                                  className="truncate text-[8.5px]"
+                                  style={{
+                                    color: isSelected
+                                      ? "rgba(255,255,255,0.82)"
+                                      : "var(--text-muted)",
+                                  }}
+                                >
+                                  {occupant.namaTim}
+                                </p>
+                              </div>
+                            ) : (
+                              <span
+                                className="text-[9px]"
+                                style={{ color: "var(--text-muted)" }}
+                              >
+                                —
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}
 
         <div className="mt-2 flex items-center justify-between text-[10px]" style={{ color: "var(--text-muted)" }}>
           <span>Baris 1 dekat panggung</span>
-          <span>Ketuk kursi untuk lihat detail &amp; teman setim</span>
+          <span>
+            {compact ? "Geser kiri/kanan atau ketuk kursi" : "Ketuk kursi untuk lihat detail & teman setim"}
+          </span>
         </div>
       </div>
     );
@@ -556,12 +588,22 @@ export function VenueMapPublic({
           </div>
         </div>
         <span className="font-mono-tabular text-xs" style={{ color: "var(--text-muted)" }}>
-          {seats.length} / {sections.length * seatsPerBlock} kursi terisi
+          {seats.length} / {totalCapacity} kursi terisi
         </span>
       </div>
 
-      {/* MOBILE VIEW: Architectural 2x2 Room Minimap + Focused Single Block with names */}
+      {/* MOBILE VIEW: Architectural 2x2 Room Minimap + Focused Single Block */}
       <div className="lg:hidden space-y-3">
+        {/* Outside registration table badge (top-right before Pintu Masuk) */}
+        <div className="flex justify-end pr-2">
+          <div
+            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-[11px] font-semibold text-amber-950"
+          >
+            <ClipboardCheck className="h-3.5 w-3.5 text-amber-700" strokeWidth={1.5} />
+            <span>Registrasi Ulang Member (di luar Pintu Masuk)</span>
+          </div>
+        </div>
+
         <div
           className="rounded-2xl border-2 p-3 space-y-2.5"
           style={{
@@ -576,7 +618,7 @@ export function VenueMapPublic({
             <span style={{ color: "var(--text-muted)" }}>Ketuk blok untuk fokus</span>
           </div>
 
-          {/* Top wall: Panggung + Pintu Keluar */}
+          {/* Top wall: Panggung (2 Kursi Speaker) + Pintu Masuk (top-right!) */}
           <div className="grid grid-cols-[1fr_auto] gap-2">
             <div
               className="rounded-lg border px-2 py-1.5 text-center"
@@ -586,29 +628,37 @@ export function VenueMapPublic({
               }}
             >
               <p className="text-[11px] font-semibold" style={{ color: "var(--text-primary)" }}>
-                Panggung (6 Kursi Education)
+                Panggung (2 Kursi Speaker)
               </p>
-              <p className="text-[10px]" style={{ color: "var(--text-muted)" }}>
-                Speaker · Lead · Advisor 1 · Advisor 2
+              <p className="text-[9.5px]" style={{ color: "var(--text-muted)" }}>
+                Acha · Nadira · Pak Hanu · Sirvanda · Pak Abed · Pak Yudha
               </p>
             </div>
             <div
-              className="flex flex-col items-center justify-center rounded-lg border px-2 py-1 text-[10px] font-medium"
+              className="flex flex-col items-center justify-center rounded-lg border-2 px-2 py-1 text-[10px] font-semibold"
               style={{
-                backgroundColor: "var(--bg-page)",
-                borderColor: "var(--border-hairline)",
-                color: "var(--text-secondary)",
+                backgroundColor: "var(--accent-soft)",
+                borderColor: "var(--accent)",
+                color: "var(--accent-soft-ink)",
               }}
             >
               <DoorOpen className="h-3.5 w-3.5 mb-0.5" strokeWidth={1.5} />
-              <span>Keluar</span>
+              <span>Masuk</span>
             </div>
           </div>
 
-          {/* Middle: 2x2 blocks + right wall strip */}
-          <div className="grid grid-cols-[1fr_54px] gap-2">
-            <div className={`grid gap-2 ${isGrid2x2 ? "grid-cols-2" : "grid-cols-4"}`}>
+          {/* Middle: 2x2 proportional blocks + right wall strip */}
+          <div className="grid grid-cols-[1fr_64px] gap-2">
+            <div
+              className="grid gap-2"
+              style={{
+                gridTemplateColumns: isGrid2x2
+                  ? `${leftCols}fr ${rightCols}fr`
+                  : `repeat(${Math.min(4, sections.length)}, minmax(0, 1fr))`,
+              }}
+            >
               {sections.map((sec, idx) => {
+                const dim = getSectionDimensions(config, sec);
                 const isActive = mobileSection === sec;
                 const hasSelected = selectedSeatCode?.startsWith(`${sec}-`) ?? false;
                 const hasTeammate = Array.from(teammateSeatCodes).some((c) => c.startsWith(`${sec}-`));
@@ -639,7 +689,7 @@ export function VenueMapPublic({
                   >
                     <span className="font-mono-tabular font-semibold">Blok {sec}</span>
                     <span className="mt-0.5 font-mono-tabular text-[10px] opacity-85">
-                      {hasSelected ? "Terpilih" : `${countInSec} org`}
+                      {dim.seatsPerRow}×{dim.rows} · {countInSec} org
                     </span>
                   </button>
                 );
@@ -647,21 +697,23 @@ export function VenueMapPublic({
             </div>
 
             {/* Right wall landmarks */}
-            <div className="flex flex-col justify-between gap-1 text-[9px] text-center" style={{ color: "var(--text-muted)" }}>
+            <div className="flex flex-col justify-between gap-1 text-[8.5px] leading-tight text-center" style={{ color: "var(--text-secondary)" }}>
               <div className="rounded border px-1 py-1" style={{ borderColor: "var(--border-hairline)" }}>
-                Banner TTD
+                <strong>Stand 1</strong>
+                <div>Inxora</div>
               </div>
-              <div className="rounded border px-1 py-1.5" style={{ borderColor: "var(--border-hairline)" }}>
-                Stand 1
+              <div className="rounded border px-1 py-1" style={{ borderColor: "var(--border-hairline)" }}>
+                <strong>Stand 2</strong>
+                <div>Pak Yudha</div>
               </div>
-              <div className="rounded border px-1 py-1.5" style={{ borderColor: "var(--border-hairline)" }}>
-                Meja
+              <div className="rounded border px-1 py-1 font-semibold" style={{ backgroundColor: "var(--bg-subtle)", borderColor: "var(--border-strong)" }}>
+                Pintu Keluar
               </div>
             </div>
           </div>
 
-          {/* Bottom wall: Operator + Area Belakang + Pintu Masuk */}
-          <div className="grid grid-cols-[auto_1fr_auto] items-center gap-2 text-[10px]">
+          {/* Bottom wall: Operator + Area Belakang + Banner TTD + Merchandise */}
+          <div className="grid grid-cols-[auto_1fr_auto] items-center gap-1.5 text-[9.5px]">
             <div
               className="inline-flex items-center gap-1 rounded-md border px-2 py-1 font-medium"
               style={{ borderColor: "var(--border-hairline)", color: "var(--text-secondary)" }}
@@ -669,19 +721,15 @@ export function VenueMapPublic({
               <Monitor className="h-3 w-3" strokeWidth={1.5} />
               Operator
             </div>
-            <div className="text-center" style={{ color: "var(--text-muted)" }}>
-              Area belakang
+            <div className="text-center truncate" style={{ color: "var(--text-muted)" }}>
+              Banner TTD Peserta
             </div>
             <div
-              className="inline-flex items-center gap-1 rounded-md border px-2 py-1 font-semibold"
-              style={{
-                backgroundColor: "var(--accent-soft)",
-                borderColor: "var(--accent)",
-                color: "var(--accent-soft-ink)",
-              }}
+              className="inline-flex items-center gap-1 rounded-md border px-2 py-1 font-medium"
+              style={{ borderColor: "var(--border-strong)", color: "var(--text-primary)" }}
             >
-              <DoorOpen className="h-3 w-3" strokeWidth={1.5} />
-              Masuk
+              <ShoppingBag className="h-3 w-3" strokeWidth={1.5} />
+              Merch
             </div>
           </div>
         </div>
@@ -694,173 +742,221 @@ export function VenueMapPublic({
         )}
       </div>
 
-      {/* DESKTOP VIEW: Full Architectural Room Floorplan with Member Names on Every Seat */}
-      <div
-        className="hidden lg:block rounded-2xl border-2 p-5"
-        style={{
-          backgroundColor: "var(--bg-surface)",
-          borderColor: "var(--border-strong)",
-        }}
-      >
-        <div className="grid grid-cols-[1fr_88px] gap-4">
-          {/* Main hall area */}
-          <div className="flex flex-col gap-5">
-            {/* Top: Panggung (6 Kursi Education) + VIP front row */}
-            <div className="flex flex-col items-center gap-2.5">
-              <div
-                className="w-full max-w-xl rounded-xl border-2 px-4 py-3 text-center"
-                style={{
-                  backgroundColor: "var(--bg-subtle)",
-                  borderColor: "var(--border-strong)",
-                }}
-              >
-                <p className="text-xs font-semibold" style={{ color: "var(--text-primary)" }}>
-                  Panggung · {config.venueName}
-                </p>
-                <p className="mt-0.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
-                  6 Kursi untuk Education
-                </p>
-                <div className="mt-2 flex items-center justify-center gap-2">
-                  {[1, 2, 3, 4, 5, 6].map((n) => (
+      {/* DESKTOP VIEW: Full Architectural Room Floorplan matching Updated Event Diagram */}
+      <div className="hidden lg:block space-y-2.5">
+        {/* Exterior Top-Right: Registrasi Ulang Member */}
+        <div className="flex justify-end pr-24">
+          <div className="flex flex-col items-center rounded-xl border border-amber-300 bg-amber-50 px-5 py-2 text-center">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-950">
+              <ClipboardCheck className="h-4 w-4 text-amber-700" strokeWidth={1.5} />
+              <span>Registrasi Ulang Member</span>
+            </div>
+            <div className="mt-1.5 flex items-center gap-2">
+              <span className="inline-block h-3.5 w-10 rounded border border-amber-400 bg-amber-100" />
+              <span className="inline-block h-3.5 w-10 rounded border border-amber-400 bg-amber-100" />
+            </div>
+          </div>
+        </div>
+
+        {/* Room Perimeter Frame (scrollable horizontally on smaller desktop screens so all 9+12 cols stay readable) */}
+        <div
+          className="overflow-x-auto rounded-2xl border-2 p-5"
+          style={{
+            backgroundColor: "var(--bg-surface)",
+            borderColor: "var(--border-strong)",
+          }}
+        >
+          <div className="min-w-[1260px] grid grid-cols-[1fr_104px] gap-4">
+            {/* Main hall area */}
+            <div className="flex flex-col gap-5">
+              {/* Top: Panggung (2 Kursi Speaker) + 6 VIP Front Chairs */}
+              <div className="flex flex-col items-center gap-2.5">
+                <div
+                  className="w-full max-w-2xl rounded-xl border-2 px-4 py-3 text-center"
+                  style={{
+                    backgroundColor: "var(--bg-subtle)",
+                    borderColor: "var(--border-strong)",
+                  }}
+                >
+                  <p className="text-xs font-semibold" style={{ color: "var(--text-primary)" }}>
+                    Panggung · {config.venueName}
+                  </p>
+                  <p className="mt-0.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
+                    2 Kursi Speaker
+                  </p>
+                  <div className="mt-2 flex items-center justify-center gap-3">
+                    {["Speaker 1", "Speaker 2"].map((lbl) => (
+                      <span
+                        key={lbl}
+                        className="font-mono-tabular inline-flex h-6 items-center justify-center rounded border px-3 text-[10px]"
+                        style={{
+                          backgroundColor: "var(--bg-surface)",
+                          borderColor: "var(--border-hairline)",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
+                        {lbl}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 6 VIP chairs right below stage */}
+                <div className="flex flex-wrap items-center justify-center gap-2 text-[11px]" style={{ color: "var(--text-secondary)" }}>
+                  {VIP_FRONT_ROW.map((vip) => (
                     <span
-                      key={n}
-                      className="font-mono-tabular inline-flex h-6 items-center justify-center rounded border px-2 text-[10px]"
+                      key={vip.name}
+                      className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1"
                       style={{
-                        backgroundColor: "var(--bg-surface)",
+                        backgroundColor: "var(--bg-page)",
                         borderColor: "var(--border-hairline)",
-                        color: "var(--text-secondary)",
                       }}
                     >
-                      K{n}
+                      <Mic className="h-3 w-3 shrink-0" strokeWidth={1.5} style={{ color: "var(--text-muted)" }} />
+                      <strong className="font-medium" style={{ color: "var(--text-primary)" }}>
+                        {vip.name}
+                      </strong>
+                      {vip.role && (
+                        <span style={{ color: "var(--text-muted)" }}>({vip.role})</span>
+                      )}
                     </span>
                   ))}
                 </div>
               </div>
 
-              {/* Front VIP chairs right below stage */}
-              <div className="flex flex-wrap items-center justify-center gap-2 text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                {["Speaker", "Lead", "Advisor 1", "Advisor 2"].map((role) => (
-                  <span
-                    key={role}
-                    className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1"
-                    style={{
-                      backgroundColor: "var(--bg-page)",
-                      borderColor: "var(--border-hairline)",
-                    }}
-                  >
-                    <Mic className="h-3 w-3" strokeWidth={1.5} style={{ color: "var(--text-muted)" }} />
-                    {role}
-                  </span>
-                ))}
+              {/* 2x2 Proportional Blocks Grid: Blok A (9x5) | Blok B (12x4) over Blok C (9x5) | Blok D (12x4) */}
+              <div
+                className="grid gap-x-6 gap-y-5"
+                style={{
+                  gridTemplateColumns: isGrid2x2
+                    ? `${leftCols}fr ${rightCols}fr`
+                    : "repeat(2, minmax(0, 1fr))",
+                }}
+              >
+                {sections.map((sec, idx) => renderSectionCard(sec, idx, false))}
+              </div>
+
+              {/* Bottom perimeter: Operator (left) + Area Belakang + Banner TTD Peserta (right) */}
+              <div
+                className="grid grid-cols-[170px_1fr_210px] items-center gap-4 border-t pt-4"
+                style={{ borderColor: "var(--border-hairline)" }}
+              >
+                <div
+                  className="flex items-center gap-2 rounded-xl border px-3 py-2.5"
+                  style={{
+                    backgroundColor: "var(--bg-subtle)",
+                    borderColor: "var(--border-strong)",
+                  }}
+                >
+                  <Monitor className="h-4 w-4 shrink-0" strokeWidth={1.5} style={{ color: "var(--text-secondary)" }} />
+                  <div>
+                    <p className="text-xs font-semibold" style={{ color: "var(--text-primary)" }}>
+                      Operator
+                    </p>
+                    <p className="text-[10px]" style={{ color: "var(--text-muted)" }}>
+                      Pojok kiri belakang
+                    </p>
+                  </div>
+                </div>
+
+                <div className="text-center text-xs font-medium" style={{ color: "var(--text-muted)" }}>
+                  Area Belakang / Space Kosong
+                </div>
+
+                <div
+                  className="flex items-center justify-center gap-1.5 rounded-xl border border-dashed px-3 py-2.5 text-xs font-semibold"
+                  style={{
+                    borderColor: "var(--border-strong)",
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  <PenTool className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
+                  <span>Banner TTD Peserta</span>
+                </div>
               </div>
             </div>
 
-            {/* 2x2 Blocks Grid with full member names on every seat */}
+            {/* Right perimeter wall: Pintu Masuk (top) -> Stand 1 Inxora -> Stand 2 Pak Yudha -> Pintu Keluar -> Meja Merchandise (bottom) */}
             <div
-              className={`grid ${
-                isGrid2x2
-                  ? "grid-cols-2 gap-x-6 gap-y-6"
-                  : "grid-cols-2 gap-4"
-              }`}
-            >
-              {sections.map((sec, idx) => renderSectionCard(sec, idx, false))}
-            </div>
-
-            {/* Bottom area: Operator (bottom-left) + Area Belakang / Space Kosong */}
-            <div
-              className="grid grid-cols-[160px_1fr] items-center gap-4 border-t pt-4"
+              className="flex flex-col justify-between gap-3 border-l pl-3.5 text-center"
               style={{ borderColor: "var(--border-hairline)" }}
             >
+              {/* Top-right: Pintu Masuk */}
               <div
-                className="flex items-center gap-2 rounded-xl border px-3 py-2.5"
+                className="flex flex-col items-center justify-center rounded-xl border-2 px-2 py-3"
+                style={{
+                  backgroundColor: "var(--accent-soft)",
+                  borderColor: "var(--accent)",
+                  color: "var(--accent-soft-ink)",
+                }}
+              >
+                <DoorOpen className="h-4 w-4" strokeWidth={1.5} />
+                <span className="mt-1 text-[11px] font-semibold leading-tight">
+                  Pintu Masuk
+                </span>
+              </div>
+
+              {/* Stand 1: Inxora */}
+              <div
+                className="flex flex-1 max-h-28 flex-col items-center justify-center rounded-xl border px-2 py-3"
+                style={{
+                  backgroundColor: "var(--bg-page)",
+                  borderColor: "var(--border-strong)",
+                  color: "var(--text-primary)",
+                }}
+              >
+                <Store className="h-4 w-4" strokeWidth={1.5} style={{ color: "var(--text-muted)" }} />
+                <span className="mt-1 text-[11px] font-semibold">Stand 1</span>
+                <span className="text-[10px]" style={{ color: "var(--text-muted)" }}>
+                  Inxora
+                </span>
+              </div>
+
+              {/* Stand 2: Penelitian Pak Yudha */}
+              <div
+                className="flex flex-1 max-h-28 flex-col items-center justify-center rounded-xl border px-2 py-3"
+                style={{
+                  backgroundColor: "var(--bg-page)",
+                  borderColor: "var(--border-strong)",
+                  color: "var(--text-primary)",
+                }}
+              >
+                <Store className="h-4 w-4" strokeWidth={1.5} style={{ color: "var(--text-muted)" }} />
+                <span className="mt-1 text-[11px] font-semibold">Stand 2</span>
+                <span className="text-[9.5px] leading-tight" style={{ color: "var(--text-muted)" }}>
+                  Penelitian Pak Yudha
+                </span>
+              </div>
+
+              {/* Pintu Keluar */}
+              <div
+                className="flex flex-col items-center justify-center rounded-xl border px-2 py-3"
                 style={{
                   backgroundColor: "var(--bg-subtle)",
                   borderColor: "var(--border-strong)",
                 }}
               >
-                <Monitor className="h-4 w-4 shrink-0" strokeWidth={1.5} style={{ color: "var(--text-secondary)" }} />
-                <div>
-                  <p className="text-xs font-semibold" style={{ color: "var(--text-primary)" }}>
-                    Operator
-                  </p>
-                  <p className="text-[10px]" style={{ color: "var(--text-muted)" }}>
-                    Pojok kiri belakang
-                  </p>
-                </div>
+                <DoorOpen className="h-4 w-4" strokeWidth={1.5} style={{ color: "var(--text-primary)" }} />
+                <span className="mt-1 text-[11px] font-semibold leading-tight" style={{ color: "var(--text-primary)" }}>
+                  Pintu Keluar
+                </span>
               </div>
 
-              <div className="text-center text-xs font-medium" style={{ color: "var(--text-muted)" }}>
-                Area Belakang / Space Kosong
+              {/* Bottom-right: Meja Merchandise */}
+              <div
+                className="flex flex-col items-center justify-center rounded-xl border px-2 py-3"
+                style={{
+                  backgroundColor: "var(--bg-page)",
+                  borderColor: "var(--border-strong)",
+                  color: "var(--text-primary)",
+                }}
+              >
+                <ShoppingBag className="h-4 w-4" strokeWidth={1.5} style={{ color: "var(--text-muted)" }} />
+                <span className="mt-1 text-[11px] font-semibold">Meja</span>
+                <span className="text-[10px]" style={{ color: "var(--text-muted)" }}>
+                  Merchandise
+                </span>
               </div>
-            </div>
-          </div>
-
-          {/* Right perimeter wall: Pintu Keluar -> Banner TTD -> Stand 1 -> Meja -> Pintu Masuk */}
-          <div
-            className="flex flex-col justify-between gap-3 border-l pl-3.5 text-center"
-            style={{ borderColor: "var(--border-hairline)" }}
-          >
-            <div
-              className="flex flex-col items-center justify-center rounded-xl border px-2 py-3"
-              style={{
-                backgroundColor: "var(--bg-subtle)",
-                borderColor: "var(--border-strong)",
-              }}
-            >
-              <DoorOpen className="h-4 w-4" strokeWidth={1.5} style={{ color: "var(--text-primary)" }} />
-              <span className="mt-1 text-[11px] font-semibold leading-tight" style={{ color: "var(--text-primary)" }}>
-                Pintu Keluar
-              </span>
-            </div>
-
-            <div
-              className="flex flex-col items-center justify-center rounded-xl border border-dashed px-2 py-3"
-              style={{ borderColor: "var(--border-strong)", color: "var(--text-secondary)" }}
-            >
-              <PenTool className="h-3.5 w-3.5" strokeWidth={1.5} />
-              <span className="mt-1 text-[10px] font-medium leading-tight">
-                Banner TTD Peserta
-              </span>
-            </div>
-
-            <div
-              className="flex flex-1 max-h-28 flex-col items-center justify-center rounded-xl border px-2 py-3"
-              style={{
-                backgroundColor: "var(--bg-page)",
-                borderColor: "var(--border-strong)",
-                color: "var(--text-primary)",
-              }}
-            >
-              <Store className="h-4 w-4" strokeWidth={1.5} style={{ color: "var(--text-muted)" }} />
-              <span className="mt-1 text-[11px] font-semibold">Stand 1</span>
-            </div>
-
-            <div
-              className="flex flex-1 max-h-28 flex-col items-center justify-center rounded-xl border px-2 py-3"
-              style={{
-                backgroundColor: "var(--bg-page)",
-                borderColor: "var(--border-strong)",
-                color: "var(--text-primary)",
-              }}
-            >
-              <span className="text-[11px] font-semibold">Meja</span>
-              <span className="mt-0.5 text-[10px]" style={{ color: "var(--text-muted)" }}>
-                Registrasi
-              </span>
-            </div>
-
-            <div
-              className="flex flex-col items-center justify-center rounded-xl border-2 px-2 py-3"
-              style={{
-                backgroundColor: "var(--accent-soft)",
-                borderColor: "var(--accent)",
-                color: "var(--accent-soft-ink)",
-              }}
-            >
-              <DoorOpen className="h-4 w-4" strokeWidth={1.5} />
-              <span className="mt-1 text-[11px] font-semibold leading-tight">
-                Pintu Masuk
-              </span>
             </div>
           </div>
         </div>

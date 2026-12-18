@@ -24,7 +24,12 @@ import {
   Users,
 } from "lucide-react";
 import { EventConfig, Member, Team, UnseatedGroup } from "@/lib/types";
-import { formatSeatCode, getTeamCompleteness } from "@/lib/seat-algorithm";
+import {
+  formatSeatCode,
+  getSectionDimensions,
+  getTeamCompleteness,
+  getTotalCapacity,
+} from "@/lib/seat-algorithm";
 
 function getCompletenessDotColor(
   kategori: "member" | "umum",
@@ -145,7 +150,8 @@ export function VenueMapAdmin({
   onMoveTeamToRow,
   onUnlockAll,
 }: VenueMapAdminProps) {
-  const { sections, rowsPerSection, seatsPerRow, layoutArrangement } = config;
+  const { sections, layoutArrangement } = config;
+  const totalCapacity = getTotalCapacity(config);
   const [selectedSourceMemberId, setSelectedSourceMemberId] = useState<string | null>(null);
   const [mobileAdminBlock, setMobileAdminBlock] = useState<string>(sections[0] ?? "A");
   const [searchFilter, setSearchFilter] = useState("");
@@ -514,7 +520,7 @@ export function VenueMapAdmin({
           </div>
         )}
 
-        {/* Architectural Aula Frame matching Divisi Event floorplan */}
+        {/* Architectural Aula Frame matching updated Divisi Event floorplan */}
         <div
           className="rounded-2xl border-2 p-4 space-y-4"
           style={{
@@ -522,8 +528,8 @@ export function VenueMapAdmin({
             borderColor: "var(--border-strong)",
           }}
         >
-          {/* Top row: Stage (6 Kursi Education + VIP) & Pintu Keluar */}
-          <div className="grid grid-cols-1 md:grid-cols-[1fr_140px] gap-3 items-stretch">
+          {/* Top row: Panggung (2 Speaker + 6 VIP) & Pintu Masuk (top-right!) */}
+          <div className="grid grid-cols-1 md:grid-cols-[1fr_165px] gap-3 items-stretch">
             <div
               className="rounded-xl border py-2.5 px-4 text-center"
               style={{
@@ -533,28 +539,29 @@ export function VenueMapAdmin({
               }}
             >
               <p className="text-xs font-semibold">
-                Panggung · {config.venueName} (6 Kursi Education · Speaker, Lead, Advisor 1 &amp; 2)
+                Panggung · {config.venueName} (2 Kursi Speaker · Acha, Nadira, Pak Hanu, Sirvanda, Pak Abed, Pak Yudha)
               </p>
               <p className="mt-0.5 font-mono-tabular text-[11px]" style={{ color: "var(--text-muted)" }}>
-                Blok {sections.join(", ")} · {seatsPerRow}×{rowsPerSection} ({rowsPerSection * seatsPerRow} kursi/blok) · Total{" "}
-                {sections.length * rowsPerSection * seatsPerRow} kursi
+                Blok A &amp; C (9×5 = 45) · Blok B &amp; D (12×4 = 48) · Total {totalCapacity} kursi
               </p>
             </div>
             <div
-              className="flex items-center justify-center rounded-xl border px-3 py-2 text-xs font-semibold"
+              className="flex flex-col items-center justify-center rounded-xl border-2 px-3 py-2 text-center"
               style={{
-                backgroundColor: "var(--bg-page)",
-                borderColor: "var(--border-strong)",
-                color: "var(--text-secondary)",
+                backgroundColor: "var(--accent-soft)",
+                borderColor: "var(--accent)",
+                color: "var(--accent-soft-ink)",
               }}
             >
-              Pintu Keluar ↗
+              <span className="text-xs font-semibold">Pintu Masuk ↙</span>
+              <span className="text-[10px] opacity-85">Registrasi Ulang di luar</span>
             </div>
           </div>
 
           {/* Mobile Block Picker (focus 1 block cleanly on phones; all 4 shown on lg+) */}
           <div className="grid grid-cols-4 gap-1.5 lg:hidden">
             {sections.map((sec) => {
+              const dim = getSectionDimensions(config, sec);
               const active = mobileAdminBlock === sec;
               return (
                 <button
@@ -568,314 +575,327 @@ export function VenueMapAdmin({
                     color: active ? "#ffffff" : "var(--text-primary)",
                   }}
                 >
-                  Blok {sec}
+                  <div>Blok {sec}</div>
+                  <div className="font-mono-tabular text-[10px] opacity-80">
+                    {dim.seatsPerRow}×{dim.rows}
+                  </div>
                 </button>
               );
             })}
           </div>
 
-          {/* Middle: 2x2 Blocks Grid + Right wall landmarks */}
-          <div className="grid grid-cols-1 xl:grid-cols-[1fr_84px] gap-4">
-            <div
-              className={`grid gap-5 ${
-                layoutArrangement === "grid2x2"
-                  ? "grid-cols-1 lg:grid-cols-2"
-                  : "grid-cols-1 2xl:grid-cols-2"
-              }`}
-            >
-              {sections.map((section, sectionIdx) => {
-                const isRightWing =
-                  layoutArrangement === "grid2x2" ? sectionIdx % 2 === 1 : sectionIdx >= 2;
-                const occupiedInSec = Array.from({ length: rowsPerSection * seatsPerRow }).reduce<number>(
-                  (acc, _, idx) => {
-                    const r = Math.floor(idx / seatsPerRow) + 1;
-                    const s = (idx % seatsPerRow) + 1;
-                    return acc + (memberBySeat.has(formatSeatCode(section, r, s)) ? 1 : 0);
-                  },
-                  0
-                );
+          {/* Middle: 2x2 Proportional Blocks Grid + Right wall landmarks */}
+          <div className="overflow-x-auto pb-1">
+            <div className="grid grid-cols-1 xl:grid-cols-[1fr_92px] gap-4 lg:min-w-[1180px]">
+              <div
+                className="grid grid-cols-1 lg:grid-cols-2 gap-4"
+                style={{
+                  gridTemplateColumns:
+                    layoutArrangement === "grid2x2"
+                      ? undefined
+                      : undefined,
+                }}
+              >
+                {sections.map((section, sectionIdx) => {
+                  const dim = getSectionDimensions(config, section);
+                  const blockCap = dim.rows * dim.seatsPerRow;
+                  const isRightWing =
+                    layoutArrangement === "grid2x2" ? sectionIdx % 2 === 1 : sectionIdx >= 2;
+                  const occupiedInSec = Array.from({ length: blockCap }).reduce<number>(
+                    (acc, _, idx) => {
+                      const r = Math.floor(idx / dim.seatsPerRow) + 1;
+                      const s = (idx % dim.seatsPerRow) + 1;
+                      return acc + (memberBySeat.has(formatSeatCode(section, r, s)) ? 1 : 0);
+                    },
+                    0
+                  );
 
-                return (
-                  <div
-                    key={section}
-                    className={`rounded-2xl border p-3 sm:p-4 ${
-                      mobileAdminBlock !== section ? "hidden lg:block" : "block"
-                    }`}
-                    style={{
-                      backgroundColor: isRightWing
-                        ? "rgba(252, 231, 243, 0.35)"
-                        : "rgba(219, 234, 254, 0.35)",
-                      borderColor: isRightWing
-                        ? "rgba(219, 39, 119, 0.3)"
-                        : "rgba(37, 99, 235, 0.3)",
-                    }}
-                  >
-                    <div className="mb-3 flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="font-mono-tabular inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1.5 text-xs font-semibold"
-                          style={{
-                            backgroundColor: isRightWing ? "#fce7f3" : "#dbeafe",
-                            color: isRightWing ? "#9d174d" : "#1e40af",
-                          }}
-                        >
-                          {section}
-                        </span>
-                        <span className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
-                          Blok {section}
-                        </span>
-                        <span className="font-mono-tabular text-[11px]" style={{ color: "var(--text-muted)" }}>
-                          ({seatsPerRow}×{rowsPerSection})
-                        </span>
-                      </div>
-                      <span className="font-mono-tabular text-xs" style={{ color: "var(--text-muted)" }}>
-                        {occupiedInSec}/{rowsPerSection * seatsPerRow} terisi
-                      </span>
-                    </div>
-
-                    <div className="overflow-x-auto -mx-1 px-1 pb-1">
-                      <div className="min-w-[430px]">
-                    {/* Column numbers */}
+                  return (
                     <div
-                      className="mb-1 grid items-center gap-1 px-1"
+                      key={section}
+                      className={`rounded-2xl border p-3 sm:p-4 ${
+                        mobileAdminBlock !== section ? "hidden lg:block" : "block"
+                      }`}
                       style={{
-                        gridTemplateColumns: `20px repeat(${seatsPerRow}, minmax(0, 1fr))`,
+                        backgroundColor: isRightWing
+                          ? "rgba(252, 231, 243, 0.35)"
+                          : "rgba(219, 234, 254, 0.35)",
+                        borderColor: isRightWing
+                          ? "rgba(219, 39, 119, 0.3)"
+                          : "rgba(37, 99, 235, 0.3)",
                       }}
                     >
-                      <span />
-                      {Array.from({ length: seatsPerRow }, (_, i) => (
-                        <span
-                          key={i}
-                          className="font-mono-tabular text-center text-[10px]"
-                          style={{ color: "var(--text-muted)" }}
-                        >
-                          K{i + 1}
-                        </span>
-                      ))}
-                    </div>
-
-                    <div className="space-y-1">
-                      {Array.from({ length: rowsPerSection }, (_, rIdx) => {
-                        const rowNum = rIdx + 1;
-                        return (
-                          <DroppableRowWrapper
-                            key={rowNum}
-                            section={section}
-                            row={rowNum}
-                            isDragActive={Boolean(activeDragTeam)}
+                      <div className="mb-3 flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="font-mono-tabular inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1.5 text-xs font-semibold"
+                            style={{
+                              backgroundColor: isRightWing ? "#fce7f3" : "#dbeafe",
+                              color: isRightWing ? "#9d174d" : "#1e40af",
+                            }}
                           >
-                            <div
-                              className="grid items-stretch gap-1"
-                              style={{
-                                gridTemplateColumns: `20px repeat(${seatsPerRow}, minmax(0, 1fr))`,
-                              }}
-                            >
+                            {section}
+                          </span>
+                          <span className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
+                            Blok {section}
+                          </span>
+                          <span className="font-mono-tabular text-[11px]" style={{ color: "var(--text-muted)" }}>
+                            ({dim.seatsPerRow}×{dim.rows})
+                          </span>
+                        </div>
+                        <span className="font-mono-tabular text-xs" style={{ color: "var(--text-muted)" }}>
+                          {occupiedInSec}/{blockCap} terisi
+                        </span>
+                      </div>
+
+                      <div className="overflow-x-auto -mx-1 px-1 pb-1">
+                        <div style={{ minWidth: `${Math.max(460, dim.seatsPerRow * 66)}px` }}>
+                          {/* Column numbers */}
+                          <div
+                            className="mb-1 grid items-center gap-1 px-1"
+                            style={{
+                              gridTemplateColumns: `20px repeat(${dim.seatsPerRow}, minmax(0, 1fr))`,
+                            }}
+                          >
+                            <span />
+                            {Array.from({ length: dim.seatsPerRow }, (_, i) => (
                               <span
-                                className="font-mono-tabular flex items-center justify-end pr-1 text-[10px]"
+                                key={i}
+                                className="font-mono-tabular text-center text-[10px]"
                                 style={{ color: "var(--text-muted)" }}
                               >
-                                B{rowNum}
+                                K{i + 1}
                               </span>
+                            ))}
+                          </div>
 
-                              {Array.from({ length: seatsPerRow }, (_, sIdx) => {
-                                const seatNum = sIdx + 1;
-                                const code = formatSeatCode(section, rowNum, seatNum);
-                                const occupant = memberBySeat.get(code);
-                                const team =
-                                  occupant && occupant.noTim !== null
-                                    ? teamByNo.get(occupant.noTim)
-                                    : undefined;
-                                const counts =
-                                  occupant && occupant.noTim !== null
-                                    ? teamCompletenessByNo.get(occupant.noTim)
-                                    : undefined;
-                                const comp = occupant
-                                  ? getTeamCompleteness(
-                                      occupant.kategori,
-                                      counts?.hadir ?? 0,
-                                      counts?.total ?? 0
-                                    )
-                                  : null;
-                                const matchesComp =
-                                  completenessFilter === "ALL" ||
-                                  (comp !== null &&
-                                    ((completenessFilter === "COMPLETE" && comp.kind === "complete") ||
-                                      (completenessFilter === "TWO" &&
-                                        (comp.kind === "partial_2" || comp.kind === "partial_other")) ||
-                                      (completenessFilter === "ONE" && comp.kind === "solo_1") ||
-                                      (completenessFilter === "UMUM" && comp.kind === "umum")));
-                                const isSelected =
-                                  Boolean(occupant) && occupant?.id === selectedSourceMemberId;
-                                const isMatch =
-                                  Boolean(needle && occupant) &&
-                                  (occupant!.nama.toLowerCase().includes(needle) ||
-                                    occupant!.namaTim.toLowerCase().includes(needle));
-                                const isDimmed =
-                                  (Boolean(needle) && !isMatch) ||
-                                  (completenessFilter !== "ALL" && !matchesComp);
-
-                                return (
-                                  <button
-                                    key={code}
-                                    type="button"
-                                    onClick={() => handleSeatClick(code)}
-                                    title={
-                                      occupant
-                                        ? `${code} · ${occupant.nama} (${occupant.namaTim} · ${comp?.label ?? ""})${
-                                            occupant.terkunci ? " [Terkunci]" : ""
-                                          }`
-                                        : `${code} · Kosong`
-                                    }
-                                    className="relative flex min-h-[52px] flex-col justify-between overflow-hidden rounded-lg border p-1.5 text-left transition-colors hover:border-blue-500"
+                          <div className="space-y-1">
+                            {Array.from({ length: dim.rows }, (_, rIdx) => {
+                              const rowNum = rIdx + 1;
+                              return (
+                                <DroppableRowWrapper
+                                  key={rowNum}
+                                  section={section}
+                                  row={rowNum}
+                                  isDragActive={Boolean(activeDragTeam)}
+                                >
+                                  <div
+                                    className="grid items-stretch gap-1"
                                     style={{
-                                      backgroundColor: isSelected
-                                        ? "var(--accent)"
-                                        : isMatch
-                                        ? "var(--accent-soft)"
-                                        : occupant
-                                        ? occupant.kategori === "umum"
-                                          ? "#fef3c7"
-                                          : "var(--bg-surface)"
-                                        : "rgba(255,255,255,0.75)",
-                                      borderColor: isSelected
-                                        ? "var(--accent)"
-                                        : isMatch
-                                        ? "var(--accent)"
-                                        : occupant
-                                        ? "var(--border-strong)"
-                                        : "var(--border-hairline)",
-                                      borderLeftWidth: occupant ? "3px" : "1px",
-                                      borderLeftColor: isSelected
-                                        ? "var(--accent)"
-                                        : occupant
-                                        ? getCompletenessDotColor(
+                                      gridTemplateColumns: `20px repeat(${dim.seatsPerRow}, minmax(0, 1fr))`,
+                                    }}
+                                  >
+                                    <span
+                                      className="font-mono-tabular flex items-center justify-end pr-1 text-[10px]"
+                                      style={{ color: "var(--text-muted)" }}
+                                    >
+                                      B{rowNum}
+                                    </span>
+
+                                    {Array.from({ length: dim.seatsPerRow }, (_, sIdx) => {
+                                      const seatNum = sIdx + 1;
+                                      const code = formatSeatCode(section, rowNum, seatNum);
+                                      const occupant = memberBySeat.get(code);
+                                      const counts =
+                                        occupant && occupant.noTim !== null
+                                          ? teamCompletenessByNo.get(occupant.noTim)
+                                          : undefined;
+                                      const comp = occupant
+                                        ? getTeamCompleteness(
                                             occupant.kategori,
                                             counts?.hadir ?? 0,
                                             counts?.total ?? 0
                                           )
-                                        : "var(--border-hairline)",
-                                      color: isSelected ? "#ffffff" : "var(--text-primary)",
-                                      opacity: isDimmed ? 0.35 : 1,
-                                    }}
-                                  >
-                                    <div className="flex items-center justify-between gap-0.5">
-                                      <span
-                                        className="font-mono-tabular text-[9px]"
-                                        style={{
-                                          color: isSelected
-                                            ? "rgba(255,255,255,0.85)"
-                                            : "var(--text-muted)",
-                                        }}
-                                      >
-                                        {rowNum}-{seatNum}
-                                      </span>
-                                      <div className="flex items-center gap-0.5">
-                                        {comp && (
-                                          <span
-                                            className="font-mono-tabular rounded px-1 py-[1px] text-[8.5px] font-semibold leading-none"
-                                            style={{
-                                              backgroundColor: isSelected
-                                                ? "rgba(255,255,255,0.22)"
-                                                : comp.kind === "complete"
-                                                ? "#dcfce7"
-                                                : comp.kind === "solo_1"
-                                                ? "#fee2e2"
-                                                : comp.kind === "umum"
-                                                ? "#ffedd5"
-                                                : "#fef3c7",
-                                              color: isSelected
-                                                ? "#ffffff"
-                                                : comp.kind === "complete"
-                                                ? "#166534"
-                                                : comp.kind === "solo_1"
-                                                ? "#991b1b"
-                                                : comp.kind === "umum"
-                                                ? "#9a3412"
-                                                : "#92400e",
-                                            }}
-                                          >
-                                            {comp.kind === "umum" ? "U" : comp.shortBadge}
-                                          </span>
-                                        )}
-                                        {occupant?.terkunci && (
-                                          <Lock
-                                            className="h-2.5 w-2.5 shrink-0"
-                                            strokeWidth={2}
-                                            style={{
-                                              color: isSelected ? "#ffffff" : "var(--accent)",
-                                            }}
-                                          />
-                                        )}
-                                      </div>
-                                    </div>
+                                        : null;
+                                      const matchesComp =
+                                        completenessFilter === "ALL" ||
+                                        (comp !== null &&
+                                          ((completenessFilter === "COMPLETE" &&
+                                            comp.kind === "complete") ||
+                                            (completenessFilter === "TWO" &&
+                                              (comp.kind === "partial_2" ||
+                                                comp.kind === "partial_other")) ||
+                                            (completenessFilter === "ONE" &&
+                                              comp.kind === "solo_1") ||
+                                            (completenessFilter === "UMUM" &&
+                                              comp.kind === "umum")));
+                                      const isSelected =
+                                        Boolean(occupant) &&
+                                        occupant?.id === selectedSourceMemberId;
+                                      const isMatch =
+                                        Boolean(needle && occupant) &&
+                                        (occupant!.nama.toLowerCase().includes(needle) ||
+                                          occupant!.namaTim.toLowerCase().includes(needle));
+                                      const isDimmed =
+                                        (Boolean(needle) && !isMatch) ||
+                                        (completenessFilter !== "ALL" && !matchesComp);
 
-                                    {occupant ? (
-                                      <div className="mt-0.5 leading-tight">
-                                        <p className="truncate text-[11px] font-medium">
-                                          {occupant.nama}
-                                        </p>
-                                        <p
-                                          className="truncate text-[9px]"
+                                      return (
+                                        <button
+                                          key={code}
+                                          type="button"
+                                          onClick={() => handleSeatClick(code)}
+                                          title={
+                                            occupant
+                                              ? `${code} · ${occupant.nama} (${occupant.namaTim} · ${comp?.label ?? ""})${
+                                                  occupant.terkunci ? " [Terkunci]" : ""
+                                                }`
+                                              : `${code} · Kosong`
+                                          }
+                                          className="relative flex min-h-[52px] flex-col justify-between overflow-hidden rounded-lg border p-1 text-left transition-colors hover:border-blue-500"
                                           style={{
-                                            color: isSelected
-                                              ? "rgba(255,255,255,0.8)"
-                                              : "var(--text-muted)",
+                                            backgroundColor: isSelected
+                                              ? "var(--accent)"
+                                              : isMatch
+                                              ? "var(--accent-soft)"
+                                              : occupant
+                                              ? occupant.kategori === "umum"
+                                                ? "#fef3c7"
+                                                : "var(--bg-surface)"
+                                              : "rgba(255,255,255,0.75)",
+                                            borderColor: isSelected
+                                              ? "var(--accent)"
+                                              : isMatch
+                                              ? "var(--accent)"
+                                              : occupant
+                                              ? "var(--border-strong)"
+                                              : "var(--border-hairline)",
+                                            borderLeftWidth: occupant ? "3px" : "1px",
+                                            borderLeftColor: isSelected
+                                              ? "var(--accent)"
+                                              : occupant
+                                              ? getCompletenessDotColor(
+                                                  occupant.kategori,
+                                                  counts?.hadir ?? 0,
+                                                  counts?.total ?? 0
+                                                )
+                                              : "var(--border-hairline)",
+                                            color: isSelected ? "#ffffff" : "var(--text-primary)",
+                                            opacity: isDimmed ? 0.35 : 1,
                                           }}
                                         >
-                                          {occupant.namaTim}
-                                        </p>
-                                      </div>
-                                    ) : (
-                                      <span
-                                        className="text-[10px]"
-                                        style={{ color: "var(--text-muted)" }}
-                                      >
-                                        —
-                                      </span>
-                                    )}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </DroppableRowWrapper>
-                        );
-                      })}
-                    </div>
+                                          <div className="flex items-center justify-between gap-0.5">
+                                            <span
+                                              className="font-mono-tabular text-[8.5px]"
+                                              style={{
+                                                color: isSelected
+                                                  ? "rgba(255,255,255,0.85)"
+                                                  : "var(--text-muted)",
+                                              }}
+                                            >
+                                              {rowNum}-{seatNum}
+                                            </span>
+                                            <div className="flex items-center gap-0.5">
+                                              {comp && (
+                                                <span
+                                                  className="font-mono-tabular rounded px-1 py-[1px] text-[8px] font-semibold leading-none"
+                                                  style={{
+                                                    backgroundColor: isSelected
+                                                      ? "rgba(255,255,255,0.22)"
+                                                      : comp.kind === "complete"
+                                                      ? "#dcfce7"
+                                                      : comp.kind === "solo_1"
+                                                      ? "#fee2e2"
+                                                      : comp.kind === "umum"
+                                                      ? "#ffedd5"
+                                                      : "#fef3c7",
+                                                    color: isSelected
+                                                      ? "#ffffff"
+                                                      : comp.kind === "complete"
+                                                      ? "#166534"
+                                                      : comp.kind === "solo_1"
+                                                      ? "#991b1b"
+                                                      : comp.kind === "umum"
+                                                      ? "#9a3412"
+                                                      : "#92400e",
+                                                  }}
+                                                >
+                                                  {comp.kind === "umum" ? "U" : comp.shortBadge}
+                                                </span>
+                                              )}
+                                              {occupant?.terkunci && (
+                                                <Lock
+                                                  className="h-2.5 w-2.5 shrink-0"
+                                                  strokeWidth={2}
+                                                  style={{
+                                                    color: isSelected ? "#ffffff" : "var(--accent)",
+                                                  }}
+                                                />
+                                              )}
+                                            </div>
+                                          </div>
+
+                                          {occupant ? (
+                                            <div className="mt-0.5 leading-tight">
+                                              <p className="truncate text-[10px] font-medium">
+                                                {occupant.nama}
+                                              </p>
+                                              <p
+                                                className="truncate text-[8.5px]"
+                                                style={{
+                                                  color: isSelected
+                                                    ? "rgba(255,255,255,0.8)"
+                                                    : "var(--text-muted)",
+                                                }}
+                                              >
+                                                {occupant.namaTim}
+                                              </p>
+                                            </div>
+                                          ) : (
+                                            <span
+                                              className="text-[10px]"
+                                              style={{ color: "var(--text-muted)" }}
+                                            >
+                                              —
+                                            </span>
+                                          )}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </DroppableRowWrapper>
+                              );
+                            })}
+                          </div>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
 
-            {/* Right wall landmarks strip */}
-            <div
-              className="hidden xl:flex flex-col justify-between gap-3 border-l pl-3 text-center text-[10px]"
-              style={{ borderColor: "var(--border-hairline)", color: "var(--text-secondary)" }}
-            >
-              <div className="rounded-lg border border-dashed p-2" style={{ borderColor: "var(--border-strong)" }}>
-                Banner TTD Peserta
-              </div>
-              <div className="rounded-lg border p-2.5 font-medium" style={{ backgroundColor: "var(--bg-page)", borderColor: "var(--border-strong)" }}>
-                Stand 1
-              </div>
-              <div className="rounded-lg border p-2.5 font-medium" style={{ backgroundColor: "var(--bg-page)", borderColor: "var(--border-strong)" }}>
-                Meja
-              </div>
+              {/* Right wall landmarks strip */}
               <div
-                className="rounded-lg border-2 p-2.5 font-semibold"
-                style={{
-                  backgroundColor: "var(--accent-soft)",
-                  borderColor: "var(--accent)",
-                  color: "var(--accent-soft-ink)",
-                }}
+                className="hidden xl:flex flex-col justify-between gap-3 border-l pl-3 text-center text-[10px]"
+                style={{ borderColor: "var(--border-hairline)", color: "var(--text-secondary)" }}
               >
-                Pintu Masuk
+                <div className="rounded-lg border p-2 font-medium" style={{ backgroundColor: "var(--bg-page)", borderColor: "var(--border-strong)" }}>
+                  <div className="font-semibold">Stand 1</div>
+                  <div className="text-[9px] opacity-80">Inxora</div>
+                </div>
+                <div className="rounded-lg border p-2 font-medium" style={{ backgroundColor: "var(--bg-page)", borderColor: "var(--border-strong)" }}>
+                  <div className="font-semibold">Stand 2</div>
+                  <div className="text-[9px] opacity-80">Penelitian Pak Yudha</div>
+                </div>
+                <div
+                  className="rounded-lg border p-2.5 font-semibold"
+                  style={{
+                    backgroundColor: "var(--bg-subtle)",
+                    borderColor: "var(--border-strong)",
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  Pintu Keluar
+                </div>
+                <div className="rounded-lg border p-2 font-medium" style={{ backgroundColor: "var(--bg-page)", borderColor: "var(--border-strong)" }}>
+                  <div className="font-semibold">Meja</div>
+                  <div className="text-[9px] opacity-80">Merchandise</div>
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Bottom row: Operator & Area Belakang */}
+          {/* Bottom row: Operator, Area Belakang, Banner TTD Peserta */}
           <div
             className="flex flex-wrap items-center justify-between gap-3 border-t pt-3 text-xs"
             style={{ borderColor: "var(--border-hairline)" }}
@@ -888,10 +908,10 @@ export function VenueMapAdmin({
             </span>
             <span style={{ color: "var(--text-muted)" }}>Area Belakang / Space Kosong</span>
             <span
-              className="xl:hidden rounded-lg border px-3 py-1.5 font-semibold"
-              style={{ backgroundColor: "var(--accent-soft)", borderColor: "var(--accent)", color: "var(--accent-soft-ink)" }}
+              className="rounded-lg border border-dashed px-3 py-1.5 font-medium"
+              style={{ borderColor: "var(--border-strong)", color: "var(--text-primary)" }}
             >
-              Pintu Masuk (Kanan Belakang)
+              Banner TTD Peserta · Meja Merchandise
             </span>
           </div>
         </div>

@@ -13,8 +13,8 @@ import {
   Save,
   Settings2,
 } from "lucide-react";
-import { AuditLog, EventConfig, Member, PublicSeat, SeatVersion, Team } from "@/lib/types";
-import { buildPublicSeatsMap } from "@/lib/seat-algorithm";
+import { AuditLog, EventConfig, Member, PublicSeat, SeatVersion, SectionLayoutConfig, Team } from "@/lib/types";
+import { buildPublicSeatsMap, getSectionDimensions, getTotalCapacity } from "@/lib/seat-algorithm";
 import { exportSeatingCsv } from "@/lib/csv";
 import { exportFullVenuePng, exportSingleBlockPng } from "@/lib/export-png";
 
@@ -66,6 +66,13 @@ export function SettingsAndExportPanel({
   const [sectionsText, setSectionsText] = useState(config.sections.join(", "));
   const [rowsPerSection, setRowsPerSection] = useState(config.rowsPerSection);
   const [seatsPerRow, setSeatsPerRow] = useState(config.seatsPerRow);
+  const [sectionConfigs, setSectionConfigs] = useState<Record<string, SectionLayoutConfig>>(() => {
+    const initial: Record<string, SectionLayoutConfig> = {};
+    for (const sec of config.sections) {
+      initial[sec] = { ...getSectionDimensions(config, sec) };
+    }
+    return initial;
+  });
   const [layoutArrangement, setLayoutArrangement] = useState(config.layoutArrangement);
   const [saving, setSaving] = useState(false);
   const [exportingPng, setExportingPng] = useState(false);
@@ -115,14 +122,26 @@ export function SettingsAndExportPanel({
 
     setSaving(true);
     try {
+      const nextSectionConfigs: Record<string, SectionLayoutConfig> = {};
+      for (const sec of parsedSections) {
+        const cur = sectionConfigs[sec];
+        nextSectionConfigs[sec] = {
+          rows: Math.max(1, Math.min(30, Number(cur?.rows) || Number(rowsPerSection) || 5)),
+          seatsPerRow: Math.max(
+            1,
+            Math.min(20, Number(cur?.seatsPerRow) || Number(seatsPerRow) || 9)
+          ),
+        };
+      }
       await onSaveConfig({
         ...config,
         eventName: eventName.trim() || config.eventName,
         venueName: venueName.trim() || config.venueName,
         eventDate: eventDate.trim() || config.eventDate,
         sections: parsedSections,
-        rowsPerSection: Math.max(1, Math.min(30, Number(rowsPerSection) || 8)),
-        seatsPerRow: Math.max(1, Math.min(20, Number(seatsPerRow) || 6)),
+        rowsPerSection: Math.max(1, Math.min(30, Number(rowsPerSection) || 5)),
+        seatsPerRow: Math.max(1, Math.min(20, Number(seatsPerRow) || 9)),
+        sectionConfigs: nextSectionConfigs,
         layoutArrangement,
       });
     } finally {
@@ -366,15 +385,83 @@ export function SettingsAndExportPanel({
             </label>
           </div>
 
+          <div className="sm:col-span-2 lg:col-span-3 space-y-2">
+            <p className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+              Ukuran kursi per blok (kursi ke samping × baris ke belakang)
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {sectionsText
+                .split(",")
+                .map((s) => s.trim().toUpperCase())
+                .filter(Boolean)
+                .map((sec) => {
+                  const cur = sectionConfigs[sec] ?? { rows: rowsPerSection, seatsPerRow };
+                  return (
+                    <div
+                      key={sec}
+                      className="rounded-lg border p-2.5 space-y-1.5 text-xs"
+                      style={{ backgroundColor: "var(--bg-page)", borderColor: "var(--border-hairline)" }}
+                    >
+                      <div className="flex items-center justify-between font-semibold">
+                        <span>Blok {sec}</span>
+                        <span className="font-mono-tabular text-[11px]" style={{ color: "var(--text-muted)" }}>
+                          {cur.seatsPerRow * cur.rows} kursi
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <label className="text-[10px]" style={{ color: "var(--text-muted)" }}>
+                          Kursi/baris
+                          <input
+                            type="number"
+                            min={1}
+                            max={20}
+                            value={cur.seatsPerRow}
+                            onChange={(e) =>
+                              setSectionConfigs((prev) => ({
+                                ...prev,
+                                [sec]: { ...cur, seatsPerRow: Number(e.target.value) || 1 },
+                              }))
+                            }
+                            className="font-mono-tabular mt-0.5 h-8 w-full rounded border px-2 text-xs text-black bg-white"
+                            style={{ borderColor: "var(--border-strong)" }}
+                          />
+                        </label>
+                        <label className="text-[10px]" style={{ color: "var(--text-muted)" }}>
+                          Baris
+                          <input
+                            type="number"
+                            min={1}
+                            max={30}
+                            value={cur.rows}
+                            onChange={(e) =>
+                              setSectionConfigs((prev) => ({
+                                ...prev,
+                                [sec]: { ...cur, rows: Number(e.target.value) || 1 },
+                              }))
+                            }
+                            className="font-mono-tabular mt-0.5 h-8 w-full rounded border px-2 text-xs text-black bg-white"
+                            style={{ borderColor: "var(--border-strong)" }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+
           <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center justify-between gap-3 pt-1">
             <span className="font-mono-tabular text-xs" style={{ color: "var(--text-muted)" }}>
               Total kapasitas:{" "}
-              {sectionsText
-                .split(",")
-                .map((s) => s.trim())
-                .filter(Boolean).length *
-                rowsPerSection *
-                seatsPerRow}{" "}
+              {getTotalCapacity({
+                sections: sectionsText
+                  .split(",")
+                  .map((s) => s.trim().toUpperCase())
+                  .filter(Boolean),
+                rowsPerSection,
+                seatsPerRow,
+                sectionConfigs,
+              })}{" "}
               kursi
             </span>
             <div className="flex items-center gap-2">

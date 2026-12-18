@@ -49,6 +49,8 @@ import {
   assignSeats,
   buildPublicSeatsMap,
   formatSeatCode,
+  getSectionDimensions,
+  getTotalCapacity,
   isMemberAttending,
   sortMembersWithinTeam,
 } from "@/lib/seat-algorithm";
@@ -187,8 +189,7 @@ export function AdminDashboardClient() {
   // Derived stats
   const summaryStats = useMemo(() => {
     if (!state) return null;
-    const totalCapacity =
-      state.config.sections.length * state.config.rowsPerSection * state.config.seatsPerRow;
+    const totalCapacity = getTotalCapacity(state.config);
     const regularMembers = state.members.filter((m) => m.kategori === "member");
     const umumCount = state.members.filter((m) => m.kategori === "umum").length;
     const attendingCount = state.members.filter((m) =>
@@ -342,7 +343,7 @@ export function AdminDashboardClient() {
     if (teamMembers.length === 0) return;
 
     const teamMemberIds = new Set(teamMembers.map((m) => m.id));
-    const seatsPerRow = state.config.seatsPerRow;
+    const seatsPerRow = getSectionDimensions(state.config, section).seatsPerRow;
 
     // Check which seats in target row are occupied by OTHER people
     const occupiedByOthers = new Set<number>();

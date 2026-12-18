@@ -6,9 +6,42 @@ import {
   PublicSeat,
   SeatAssignmentResult,
   SeatCoordinate,
+  SectionLayoutConfig,
   Team,
   UnseatedGroup,
 } from "./types";
+
+export type VenueLayoutSpec = Pick<
+  EventConfig,
+  "sections" | "rowsPerSection" | "seatsPerRow" | "sectionConfigs"
+>;
+
+export function getSectionDimensions(
+  layout: VenueLayoutSpec,
+  section: string
+): SectionLayoutConfig {
+  const override = layout.sectionConfigs?.[section];
+  if (
+    override &&
+    Number.isInteger(override.rows) &&
+    override.rows >= 1 &&
+    Number.isInteger(override.seatsPerRow) &&
+    override.seatsPerRow >= 1
+  ) {
+    return override;
+  }
+  return {
+    rows: layout.rowsPerSection,
+    seatsPerRow: layout.seatsPerRow,
+  };
+}
+
+export function getTotalCapacity(layout: VenueLayoutSpec): number {
+  return layout.sections.reduce((sum, sec) => {
+    const dim = getSectionDimensions(layout, sec);
+    return sum + dim.rows * dim.seatsPerRow;
+  }, 0);
+}
 
 export function formatSeatCode(section: string, row: number, seat: number): string {
   return `${section}-${row}-${seat}`;
@@ -37,13 +70,13 @@ export function describeDirectionFromEntrance(kode: string): string {
   if (!parsed) return "";
   switch (parsed.section) {
     case "A":
-      return "Dari Pintu Masuk (kanan belakang): maju ke bagian depan, lalu ke blok kiri depan (Blok A).";
+      return "Dari Pintu Masuk (kanan atas): jalan ke arah kiri depan melewati depan panggung (Blok A · 9×5).";
     case "B":
-      return "Dari Pintu Masuk (kanan belakang): jalan lurus ke depan di sisi kanan (Blok B).";
+      return "Dari Pintu Masuk (kanan atas): langsung di blok kanan depan dekat panggung & Stand 1 Inxora (Blok B · 12×4).";
     case "C":
-      return "Dari Pintu Masuk (kanan belakang): menyeberang lorong tengah ke blok kiri belakang (Blok C).";
+      return "Dari Pintu Masuk (kanan atas): jalan ke arah belakang lalu menyeberang lorong tengah ke blok kiri belakang (Blok C · 9×5).";
     case "D":
-      return "Dari Pintu Masuk (kanan belakang): langsung di blok kanan belakang dekat meja registrasi (Blok D).";
+      return "Dari Pintu Masuk (kanan atas): jalan lurus ke belakang di sisi kanan dekat Stand 2 Penelitian Pak Yudha (Blok D · 12×4).";
     default:
       return `Arahkan peserta ke Blok ${parsed.section}, baris ${parsed.row}, kursi ${parsed.seat}.`;
   }
@@ -179,6 +212,7 @@ interface RowSlot {
   section: string;
   sectionIndex: number;
   row: number;
+  seatsPerRow: number;
   globalRowIndex: number;
   /** length = seatsPerRow, value = memberId or null (or "__RESERVED__" for absent published seat) */
   seats: (string | null)[];
@@ -187,7 +221,7 @@ interface RowSlot {
 export interface AssignSeatsOptions {
   members: Member[];
   teams: Team[];
-  layout: Pick<EventConfig, "sections" | "rowsPerSection" | "seatsPerRow">;
+  layout: VenueLayoutSpec;
   attendanceFilter: AttendanceFilter;
   mode: AssignmentMode;
   /**
@@ -199,39 +233,35 @@ export interface AssignSeatsOptions {
 
 /**
  * Pure deterministic seating assignment engine.
- * Implements all rules from PRD "Aturan penempatan kursi":
- * 1. Team size = attending members only (0 attending skipped).
- * 2. Team is never split across rows or sections.
- * 3. Filling order: sections[0..n] -> row 1..R -> seat 1..S.
- * 4. Team order: largest attending size first (4,3,2,1), then PIC asc, then team no asc.
- * 5. Row selection: first-fit row with enough contiguous free seats (fills trailing gaps first).
- * 6. Intra-team order: Leader first, then Data Member import order.
- * 7. Locked seats (and all existing seats in fill_gaps mode) are never moved.
- * 8. Walk-in teammate of an already-seated team tries adjacent seat in same row, else nearest free seat.
- * 9. Umum placed after all teams, grouped contiguously in next available seats.
- * 10. Overflow goes to `unseated` without silently splitting any team.
+ * Supports uniform or per-block dimensions (e.g. A/C 9x5=45, B/D 12x4=48 -> 186 total).
+ * Prioritizes complete teams (3/3 & 4/4) to the front rows, never splits a team across rows/blocks,
+ * places Umum grouped after all teams, and puts overflow into `unseated`.
  */
 export function assignSeats(options: AssignSeatsOptions): SeatAssignmentResult {
   const { members, teams, layout, attendanceFilter, mode, reservedSeatCodes } = options;
-  const { sections, rowsPerSection, seatsPerRow } = layout;
-  const totalCapacity = sections.length * rowsPerSection * seatsPerRow;
+  const { sections } = layout;
+  const totalCapacity = getTotalCapacity(layout);
 
   const teamByNo = new Map<number, Team>();
   for (const t of teams) {
     teamByNo.set(t.no, t);
   }
 
-  // Build row grid in filling order
+  // Build row grid in filling order with per-section dimensions
   const rows: RowSlot[] = [];
   const rowLookup = new Map<string, RowSlot>();
+  let maxRowCapacity = 0;
   sections.forEach((section, sectionIndex) => {
-    for (let r = 1; r <= rowsPerSection; r++) {
+    const dim = getSectionDimensions(layout, section);
+    if (dim.seatsPerRow > maxRowCapacity) maxRowCapacity = dim.seatsPerRow;
+    for (let r = 1; r <= dim.rows; r++) {
       const slot: RowSlot = {
         section,
         sectionIndex,
         row: r,
+        seatsPerRow: dim.seatsPerRow,
         globalRowIndex: rows.length,
-        seats: Array(seatsPerRow).fill(null),
+        seats: Array(dim.seatsPerRow).fill(null),
       };
       rows.push(slot);
       rowLookup.set(`${section}-${r}`, slot);
@@ -254,8 +284,6 @@ export function assignSeats(options: AssignSeatsOptions): SeatAssignmentResult {
   };
 
   // Step 1: Lock immovable seats
-  // - In fill_gaps: EVERY currently seated member keeps their seat; also any reservedSeatCodes stay blocked.
-  // - In full_reassign: ONLY explicitly locked (`terkunci === true`) AND attending members (or explicitly locked seats) keep their seats.
   const lockedMemberIds = new Set<string>();
   const lockedTeamRows = new Map<number, { slot: RowSlot; seatIndices: number[] }[]>();
 
@@ -266,9 +294,9 @@ export function assignSeats(options: AssignSeatsOptions): SeatAssignmentResult {
 
     if (shouldKeepSeat && m.kursi) {
       const coord = parseSeatCode(m.kursi);
-      if (coord && coord.seat >= 1 && coord.seat <= seatsPerRow) {
+      if (coord && coord.seat >= 1) {
         const slot = rowLookup.get(`${coord.section}-${coord.row}`);
-        if (slot && slot.seats[coord.seat - 1] === null) {
+        if (slot && coord.seat <= slot.seatsPerRow && slot.seats[coord.seat - 1] === null) {
           placeAt(slot, coord.seat - 1, m.id);
           lockedMemberIds.add(m.id);
           if (m.kategori === "member" && m.noTim !== null) {
@@ -290,9 +318,9 @@ export function assignSeats(options: AssignSeatsOptions): SeatAssignmentResult {
   if (mode === "fill_gaps" && reservedSeatCodes) {
     for (const code of reservedSeatCodes) {
       const coord = parseSeatCode(code);
-      if (!coord || coord.seat < 1 || coord.seat > seatsPerRow) continue;
+      if (!coord || coord.seat < 1) continue;
       const slot = rowLookup.get(`${coord.section}-${coord.row}`);
-      if (slot && slot.seats[coord.seat - 1] === null) {
+      if (slot && coord.seat <= slot.seatsPerRow && slot.seats[coord.seat - 1] === null) {
         slot.seats[coord.seat - 1] = "__RESERVED__";
       }
     }
@@ -322,7 +350,7 @@ export function assignSeats(options: AssignSeatsOptions): SeatAssignmentResult {
   const findContiguousRunInRow = (slot: RowSlot, size: number): number | null => {
     let runStart = -1;
     let runLen = 0;
-    for (let i = 0; i < seatsPerRow; i++) {
+    for (let i = 0; i < slot.seatsPerRow; i++) {
       if (slot.seats[i] === null) {
         if (runStart === -1) runStart = i;
         runLen++;
@@ -342,11 +370,10 @@ export function assignSeats(options: AssignSeatsOptions): SeatAssignmentResult {
   ): { slot: RowSlot; seatIdx: number } | null => {
     let best: { slot: RowSlot; seatIdx: number; dist: number } | null = null;
     for (const slot of rows) {
-      for (let i = 0; i < seatsPerRow; i++) {
+      for (let i = 0; i < slot.seatsPerRow; i++) {
         if (slot.seats[i] !== null) continue;
         const rowDiff = Math.abs(slot.globalRowIndex - targetRowIdx);
         const seatDiff = Math.abs(i - targetSeatIdx);
-        // Strongly prefer same row first, then adjacent rows
         const dist = rowDiff * 100 + seatDiff;
         if (!best || dist < best.dist) {
           best = { slot, seatIdx: i, dist };
@@ -356,7 +383,7 @@ export function assignSeats(options: AssignSeatsOptions): SeatAssignmentResult {
     return best ? { slot: best.slot, seatIdx: best.seatIdx } : null;
   };
 
-  // Step 3A: Handle walk-in members whose team ALREADY has locked/seated teammates (fill_gaps or manual locks)
+  // Step 3A: Handle walk-in members whose team ALREADY has locked/seated teammates
   const partialTeams: number[] = [];
   for (const [noTim] of teamBuckets) {
     if (lockedTeamRows.has(noTim)) {
@@ -377,14 +404,12 @@ export function assignSeats(options: AssignSeatsOptions): SeatAssignmentResult {
     for (const member of incoming) {
       let placed = false;
 
-      // Try adjacent seat in same row as teammates first
       if (anchor) {
         const minIdx = Math.min(...anchor.seatIndices);
         const maxIdx = Math.max(...anchor.seatIndices);
         const candidates: number[] = [];
-        // Prefer directly right, then directly left, then other seats in same row ordered by distance
-        for (let offset = 1; offset < seatsPerRow; offset++) {
-          if (maxIdx + offset < seatsPerRow) candidates.push(maxIdx + offset);
+        for (let offset = 1; offset < anchor.slot.seatsPerRow; offset++) {
+          if (maxIdx + offset < anchor.slot.seatsPerRow) candidates.push(maxIdx + offset);
           if (minIdx - offset >= 0) candidates.push(minIdx - offset);
         }
         for (const seatIdx of candidates) {
@@ -397,7 +422,6 @@ export function assignSeats(options: AssignSeatsOptions): SeatAssignmentResult {
         }
       }
 
-      // If no seat in teammates' row, place at nearest available seat without moving teammates
       if (!placed && anchor) {
         const anchorSeat = Math.max(...anchor.seatIndices);
         const nearest = findNearestFreeSeat(anchor.slot.globalRowIndex, anchorSeat);
@@ -480,8 +504,9 @@ export function assignSeats(options: AssignSeatsOptions): SeatAssignmentResult {
     const teamSize = job.members.length;
     let placed = false;
 
-    if (teamSize <= seatsPerRow) {
+    if (teamSize <= maxRowCapacity) {
       for (const slot of rows) {
+        if (teamSize > slot.seatsPerRow) continue;
         const startIdx = findContiguousRunInRow(slot, teamSize);
         if (startIdx !== null) {
           job.members.forEach((member, idx) => {
@@ -502,8 +527,8 @@ export function assignSeats(options: AssignSeatsOptions): SeatAssignmentResult {
         kategori: "member",
         members: job.members,
         reason:
-          teamSize > seatsPerRow
-            ? `Ukuran tim (${teamSize}) melebihi jumlah kursi per baris (${seatsPerRow})`
+          teamSize > maxRowCapacity
+            ? `Ukuran tim (${teamSize}) melebihi jumlah kursi per baris (${maxRowCapacity})`
             : `Tidak ada baris dengan ${teamSize} kursi bersebelahan yang kosong`,
       });
     }
@@ -516,33 +541,35 @@ export function assignSeats(options: AssignSeatsOptions): SeatAssignmentResult {
       return a.nama.localeCompare(b.nama, "id");
     });
 
-    // Find the last occupied seat position across all rows so Umum can sit grouped contiguously after teams
+    // Build flat seat index across variable-width rows
     let lastOccupiedFlatIdx = -1;
+    let flatCursor = 0;
     for (let rIdx = 0; rIdx < rows.length; rIdx++) {
-      for (let sIdx = 0; sIdx < seatsPerRow; sIdx++) {
+      for (let sIdx = 0; sIdx < rows[rIdx].seatsPerRow; sIdx++) {
         if (rows[rIdx].seats[sIdx] !== null) {
-          lastOccupiedFlatIdx = rIdx * seatsPerRow + sIdx;
+          lastOccupiedFlatIdx = flatCursor;
         }
+        flatCursor++;
       }
     }
 
-    // Collect free seats after lastOccupiedFlatIdx first (for contiguous Umum grouping)
     const tailFreeSeats: { slot: RowSlot; seatIdx: number }[] = [];
     const earlierFreeSeats: { slot: RowSlot; seatIdx: number }[] = [];
 
+    flatCursor = 0;
     for (let rIdx = 0; rIdx < rows.length; rIdx++) {
-      for (let sIdx = 0; sIdx < seatsPerRow; sIdx++) {
-        if (rows[rIdx].seats[sIdx] !== null) continue;
-        const flatIdx = rIdx * seatsPerRow + sIdx;
-        if (flatIdx > lastOccupiedFlatIdx) {
-          tailFreeSeats.push({ slot: rows[rIdx], seatIdx: sIdx });
-        } else {
-          earlierFreeSeats.push({ slot: rows[rIdx], seatIdx: sIdx });
+      for (let sIdx = 0; sIdx < rows[rIdx].seatsPerRow; sIdx++) {
+        if (rows[rIdx].seats[sIdx] === null) {
+          if (flatCursor > lastOccupiedFlatIdx) {
+            tailFreeSeats.push({ slot: rows[rIdx], seatIdx: sIdx });
+          } else {
+            earlierFreeSeats.push({ slot: rows[rIdx], seatIdx: sIdx });
+          }
         }
+        flatCursor++;
       }
     }
 
-    // Use tail seats first so Umum sits together as one block; if tail runs out, fill earlier free seats
     const umumSeatOrder = [...tailFreeSeats, ...earlierFreeSeats];
     const unseatedUmum: Member[] = [];
 

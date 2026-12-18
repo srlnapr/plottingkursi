@@ -3,7 +3,7 @@
 import React from "react";
 import { ArrowLeft, Printer } from "lucide-react";
 import { EventConfig, Member, Team } from "@/lib/types";
-import { formatSeatCode } from "@/lib/seat-algorithm";
+import { formatSeatCode, getSectionDimensions } from "@/lib/seat-algorithm";
 
 interface PrintSectionViewProps {
   config: EventConfig;
@@ -18,7 +18,7 @@ export function PrintSectionView({
   teams,
   onClose,
 }: PrintSectionViewProps) {
-  const { sections, rowsPerSection, seatsPerRow } = config;
+  const { sections } = config;
 
   const teamByNo = new Map<number, Team>();
   for (const t of teams) teamByNo.set(t.no, t);
@@ -31,7 +31,7 @@ export function PrintSectionView({
   return (
     <div className="min-h-screen bg-white text-black">
       {/* Control bar (hidden on print) */}
-      <div className="no-print sticky top-0 z-10 flex items-center justify-between border-b border-neutral-200 bg-neutral-50 px-6 py-3">
+      <div className="no-print sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 bg-neutral-50 px-6 py-3">
         <button
           type="button"
           onClick={onClose}
@@ -42,7 +42,7 @@ export function PrintSectionView({
         </button>
         <div className="flex items-center gap-3">
           <span className="text-xs text-neutral-600">
-            Format cetak A4 · 1 halaman per Blok untuk ditempel di aula &amp; pegangan Core Team
+            Format cetak A4 Landscape · 1 halaman per Blok untuk ditempel di aula &amp; pegangan Core Team
           </span>
           <button
             type="button"
@@ -55,17 +55,18 @@ export function PrintSectionView({
         </div>
       </div>
 
-      {/* One printable sheet per section */}
-      <div className="mx-auto max-w-5xl p-6 space-y-10">
+      {/* One printable sheet per block */}
+      <div className="mx-auto max-w-6xl p-6 space-y-10">
         {sections.map((section) => {
-          const sectionOccupants: Array<{ kode: string; member: Member; pic: string }> = [];
-          for (let r = 1; r <= rowsPerSection; r++) {
-            for (let s = 1; s <= seatsPerRow; s++) {
+          const dim = getSectionDimensions(config, section);
+          const blockCapacity = dim.rows * dim.seatsPerRow;
+          const sectionOccupants: Array<{ kode: string; member: Member }> = [];
+          for (let r = 1; r <= dim.rows; r++) {
+            for (let s = 1; s <= dim.seatsPerRow; s++) {
               const code = formatSeatCode(section, r, s);
               const occ = memberBySeat.get(code);
               if (occ) {
-                const pic = occ.noTim !== null ? teamByNo.get(occ.noTim)?.pic ?? "-" : "-";
-                sectionOccupants.push({ kode: code, member: occ, pic });
+                sectionOccupants.push({ kode: code, member: occ });
               }
             }
           }
@@ -77,11 +78,13 @@ export function PrintSectionView({
                   <p className="text-xs font-medium text-neutral-600">
                     {config.eventName} · {config.venueName}
                   </p>
-                  <h1 className="text-2xl font-semibold">Section {section}</h1>
+                  <h1 className="text-2xl font-semibold">
+                    Blok {section} ({dim.seatsPerRow}×{dim.rows} · {blockCapacity} Kursi)
+                  </h1>
                 </div>
                 <div className="text-right text-xs">
                   <p className="font-mono-tabular font-semibold">
-                    {sectionOccupants.length} / {rowsPerSection * seatsPerRow} kursi terisi
+                    {sectionOccupants.length} / {blockCapacity} kursi terisi
                   </p>
                   <p className="text-neutral-600">{config.eventDate}</p>
                 </div>
@@ -93,27 +96,27 @@ export function PrintSectionView({
                   ↑ Arah Panggung (Baris 1 paling depan, Kursi 1 paling kiri)
                 </div>
                 <div className="space-y-1.5">
-                  {Array.from({ length: rowsPerSection }, (_, rIdx) => {
+                  {Array.from({ length: dim.rows }, (_, rIdx) => {
                     const rowNum = rIdx + 1;
                     return (
                       <div
                         key={rowNum}
-                        className="grid items-stretch gap-1.5"
+                        className="grid items-stretch gap-1"
                         style={{
-                          gridTemplateColumns: `28px repeat(${seatsPerRow}, minmax(0, 1fr))`,
+                          gridTemplateColumns: `26px repeat(${dim.seatsPerRow}, minmax(0, 1fr))`,
                         }}
                       >
                         <div className="font-mono-tabular flex items-center justify-center text-xs font-semibold">
                           B{rowNum}
                         </div>
-                        {Array.from({ length: seatsPerRow }, (_, sIdx) => {
+                        {Array.from({ length: dim.seatsPerRow }, (_, sIdx) => {
                           const seatNum = sIdx + 1;
                           const code = formatSeatCode(section, rowNum, seatNum);
                           const occ = memberBySeat.get(code);
                           return (
                             <div
                               key={code}
-                              className="min-h-[54px] rounded border border-neutral-400 p-1.5 text-[10px] leading-tight"
+                              className="min-h-[52px] rounded border border-neutral-400 p-1 text-[9px] leading-tight overflow-hidden"
                             >
                               <div className="font-mono-tabular font-semibold text-neutral-700">
                                 {code}
@@ -123,7 +126,7 @@ export function PrintSectionView({
                                   <p className="mt-0.5 truncate font-semibold text-black">
                                     {occ.nama}
                                   </p>
-                                  <p className="truncate text-[9px] text-neutral-700">
+                                  <p className="truncate text-[8.5px] text-neutral-700">
                                     {occ.namaTim}
                                   </p>
                                 </>
@@ -139,27 +142,30 @@ export function PrintSectionView({
                 </div>
               </div>
 
-              {/* Compact tabular roster for PIC checklist */}
+              {/* Compact tabular roster for Core Team checklist */}
               {sectionOccupants.length > 0 && (
                 <div>
                   <h2 className="mb-2 text-xs font-semibold">
-                    Daftar Kursi Section {section} ({sectionOccupants.length} orang)
+                    Daftar Kursi Blok {section} ({sectionOccupants.length} orang)
                   </h2>
-                  <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-[10px]">
-                    {sectionOccupants.map((item) => (
-                      <div
-                        key={item.kode}
-                        className="flex items-center justify-between border-b border-neutral-200 py-0.5"
-                      >
-                        <span className="truncate">
-                          <strong className="font-mono-tabular mr-1.5">{item.kode}</strong>
-                          {item.member.nama}
-                        </span>
-                        <span className="ml-2 shrink-0 text-neutral-600">
-                          {item.member.namaTim}
-                        </span>
-                      </div>
-                    ))}
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-5 gap-y-1 text-[10px]">
+                    {sectionOccupants.map((item) => {
+                      const team = item.member.noTim !== null ? teamByNo.get(item.member.noTim) : undefined;
+                      return (
+                        <div
+                          key={item.kode}
+                          className="flex items-center justify-between border-b border-neutral-200 py-0.5"
+                        >
+                          <span className="truncate">
+                            <strong className="font-mono-tabular mr-1.5">{item.kode}</strong>
+                            {item.member.nama}
+                          </span>
+                          <span className="ml-2 shrink-0 text-neutral-600">
+                            {team?.nama ?? item.member.namaTim}
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}

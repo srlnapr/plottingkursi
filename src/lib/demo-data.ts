@@ -34,8 +34,8 @@ export function generatePrdDemoDataset(): {
     ...DEFAULT_EVENT_CONFIG,
     layoutArrangement: "grid2x2",
     status: "published",
-    publishedAt: "2026-12-16T21:00:00+07:00",
-    updatedAt: "2026-12-16T21:00:00+07:00",
+    publishedAt: "2026-12-18T20:05:00+07:00",
+    updatedAt: "2026-12-18T20:05:00+07:00",
   };
 
   const assignment = assignSeats({
