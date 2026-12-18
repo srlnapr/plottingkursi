@@ -826,7 +826,7 @@ export function AdminDashboardClient() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-5 px-4 py-5 sm:px-6">
+      <main className="mx-auto w-full max-w-[1680px] flex-1 space-y-5 px-3 py-5 sm:px-5">
         {/* Toast feedback */}
         {toast && (
           <div

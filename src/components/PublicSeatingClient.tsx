@@ -386,8 +386,8 @@ export function PublicSeatingClient({
         </div>
       </header>
 
-      {/* Main Content (wide 1440px shell so all 192 seats display member names legibly) */}
-      <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-5 px-4 py-5 sm:px-6">
+      {/* Main Content (wide 1680px shell so all 9+12 columns fit cleanly without scrollbars on desktop) */}
+      <main className="mx-auto w-full max-w-[1680px] flex-1 space-y-5 px-3 py-5 sm:px-5">
         {mode === "demo" && (
           <div
             className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs"

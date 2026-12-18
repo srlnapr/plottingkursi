@@ -152,6 +152,8 @@ export function VenueMapAdmin({
 }: VenueMapAdminProps) {
   const { sections, layoutArrangement } = config;
   const totalCapacity = getTotalCapacity(config);
+  const leftCols = getSectionDimensions(config, sections[0] ?? "A").seatsPerRow;
+  const rightCols = getSectionDimensions(config, sections[1] ?? "B").seatsPerRow;
   const [selectedSourceMemberId, setSelectedSourceMemberId] = useState<string | null>(null);
   const [mobileAdminBlock, setMobileAdminBlock] = useState<string>(sections[0] ?? "A");
   const [searchFilter, setSearchFilter] = useState("");
@@ -584,18 +586,19 @@ export function VenueMapAdmin({
             })}
           </div>
 
-          {/* Middle: 2x2 Proportional Blocks Grid + Right wall landmarks */}
-          <div className="overflow-x-auto pb-1">
-            <div className="grid grid-cols-1 xl:grid-cols-[1fr_92px] gap-4 lg:min-w-[1180px]">
-              <div
-                className="grid grid-cols-1 lg:grid-cols-2 gap-4"
-                style={{
-                  gridTemplateColumns:
+          {/* Middle: 2x2 Proportional Blocks Grid + Right wall landmarks (zero inner scrollbars on desktop!) */}
+          <div className="grid grid-cols-1 xl:grid-cols-[1fr_78px] gap-3">
+            <div
+              className="grid grid-cols-1 gap-3 lg:grid-cols-[var(--admin-grid-cols)]"
+              style={
+                {
+                  "--admin-grid-cols":
                     layoutArrangement === "grid2x2"
-                      ? undefined
-                      : undefined,
-                }}
-              >
+                      ? `${leftCols}fr ${rightCols}fr`
+                      : "repeat(2, minmax(0, 1fr))",
+                } as React.CSSProperties
+              }
+            >
                 {sections.map((section, sectionIdx) => {
                   const dim = getSectionDimensions(config, section);
                   const blockCap = dim.rows * dim.seatsPerRow;
@@ -613,7 +616,7 @@ export function VenueMapAdmin({
                   return (
                     <div
                       key={section}
-                      className={`rounded-2xl border p-3 sm:p-4 ${
+                      className={`rounded-2xl border p-2.5 sm:p-3 ${
                         mobileAdminBlock !== section ? "hidden lg:block" : "block"
                       }`}
                       style={{
@@ -625,10 +628,10 @@ export function VenueMapAdmin({
                           : "rgba(37, 99, 235, 0.3)",
                       }}
                     >
-                      <div className="mb-3 flex items-center justify-between">
-                        <div className="flex items-center gap-2">
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
                           <span
-                            className="font-mono-tabular inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1.5 text-xs font-semibold"
+                            className="font-mono-tabular inline-flex h-5 min-w-5 items-center justify-center rounded px-1.5 text-[11px] font-semibold"
                             style={{
                               backgroundColor: isRightWing ? "#fce7f3" : "#dbeafe",
                               color: isRightWing ? "#9d174d" : "#1e40af",
@@ -636,40 +639,40 @@ export function VenueMapAdmin({
                           >
                             {section}
                           </span>
-                          <span className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
+                          <span className="text-xs sm:text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
                             Blok {section}
                           </span>
                           <span className="font-mono-tabular text-[11px]" style={{ color: "var(--text-muted)" }}>
                             ({dim.seatsPerRow}×{dim.rows})
                           </span>
                         </div>
-                        <span className="font-mono-tabular text-xs" style={{ color: "var(--text-muted)" }}>
+                        <span className="font-mono-tabular text-[11px] shrink-0" style={{ color: "var(--text-muted)" }}>
                           {occupiedInSec}/{blockCap} terisi
                         </span>
                       </div>
 
-                      <div className="overflow-x-auto -mx-1 px-1 pb-1">
-                        <div style={{ minWidth: `${Math.max(460, dim.seatsPerRow * 66)}px` }}>
+                      <div className="overflow-x-auto lg:overflow-x-visible -mx-1 px-1 pb-1 lg:mx-0 lg:px-0 lg:pb-0">
+                        <div className="min-w-[540px] lg:min-w-0">
                           {/* Column numbers */}
                           <div
-                            className="mb-1 grid items-center gap-1 px-1"
+                            className="mb-1 grid items-center gap-[3px]"
                             style={{
-                              gridTemplateColumns: `20px repeat(${dim.seatsPerRow}, minmax(0, 1fr))`,
+                              gridTemplateColumns: `16px repeat(${dim.seatsPerRow}, minmax(0, 1fr))`,
                             }}
                           >
                             <span />
                             {Array.from({ length: dim.seatsPerRow }, (_, i) => (
                               <span
                                 key={i}
-                                className="font-mono-tabular text-center text-[10px]"
+                                className="font-mono-tabular text-center text-[9.5px]"
                                 style={{ color: "var(--text-muted)" }}
                               >
-                                K{i + 1}
+                                {i + 1}
                               </span>
                             ))}
                           </div>
 
-                          <div className="space-y-1">
+                          <div className="space-y-[3px]">
                             {Array.from({ length: dim.rows }, (_, rIdx) => {
                               const rowNum = rIdx + 1;
                               return (
@@ -680,13 +683,13 @@ export function VenueMapAdmin({
                                   isDragActive={Boolean(activeDragTeam)}
                                 >
                                   <div
-                                    className="grid items-stretch gap-1"
+                                    className="grid items-stretch gap-[3px]"
                                     style={{
-                                      gridTemplateColumns: `20px repeat(${dim.seatsPerRow}, minmax(0, 1fr))`,
+                                      gridTemplateColumns: `16px repeat(${dim.seatsPerRow}, minmax(0, 1fr))`,
                                     }}
                                   >
                                     <span
-                                      className="font-mono-tabular flex items-center justify-end pr-1 text-[10px]"
+                                      className="font-mono-tabular flex items-center justify-end pr-0.5 text-[9.5px]"
                                       style={{ color: "var(--text-muted)" }}
                                     >
                                       B{rowNum}
@@ -742,7 +745,7 @@ export function VenueMapAdmin({
                                                 }`
                                               : `${code} · Kosong`
                                           }
-                                          className="relative flex min-h-[52px] flex-col justify-between overflow-hidden rounded-lg border p-1 text-left transition-colors hover:border-blue-500"
+                                          className="relative flex min-h-[46px] flex-col justify-between overflow-hidden rounded-md border px-1 py-0.5 text-left transition-colors hover:border-blue-500"
                                           style={{
                                             backgroundColor: isSelected
                                               ? "var(--accent)"
@@ -776,7 +779,7 @@ export function VenueMapAdmin({
                                         >
                                           <div className="flex items-center justify-between gap-0.5">
                                             <span
-                                              className="font-mono-tabular text-[8.5px]"
+                                              className="font-mono-tabular text-[7.5px] leading-none"
                                               style={{
                                                 color: isSelected
                                                   ? "rgba(255,255,255,0.85)"
@@ -788,7 +791,7 @@ export function VenueMapAdmin({
                                             <div className="flex items-center gap-0.5">
                                               {comp && (
                                                 <span
-                                                  className="font-mono-tabular rounded px-1 py-[1px] text-[8px] font-semibold leading-none"
+                                                  className="font-mono-tabular rounded px-0.5 py-[1px] text-[7.5px] font-semibold leading-none"
                                                   style={{
                                                     backgroundColor: isSelected
                                                       ? "rgba(255,255,255,0.22)"
@@ -815,7 +818,7 @@ export function VenueMapAdmin({
                                               )}
                                               {occupant?.terkunci && (
                                                 <Lock
-                                                  className="h-2.5 w-2.5 shrink-0"
+                                                  className="h-2 w-2 shrink-0"
                                                   strokeWidth={2}
                                                   style={{
                                                     color: isSelected ? "#ffffff" : "var(--accent)",
@@ -827,11 +830,11 @@ export function VenueMapAdmin({
 
                                           {occupant ? (
                                             <div className="mt-0.5 leading-tight">
-                                              <p className="truncate text-[10px] font-medium">
+                                              <p className="truncate text-[9.5px] font-medium">
                                                 {occupant.nama}
                                               </p>
                                               <p
-                                                className="truncate text-[8.5px]"
+                                                className="truncate text-[8px]"
                                                 style={{
                                                   color: isSelected
                                                     ? "rgba(255,255,255,0.8)"
@@ -843,7 +846,7 @@ export function VenueMapAdmin({
                                             </div>
                                           ) : (
                                             <span
-                                              className="text-[10px]"
+                                              className="text-[9px]"
                                               style={{ color: "var(--text-muted)" }}
                                             >
                                               —
@@ -862,35 +865,34 @@ export function VenueMapAdmin({
                     </div>
                   );
                 })}
-              </div>
+            </div>
 
-              {/* Right wall landmarks strip */}
+            {/* Right wall landmarks strip */}
+            <div
+              className="hidden xl:flex flex-col justify-between gap-2.5 border-l pl-2.5 text-center text-[9.5px]"
+              style={{ borderColor: "var(--border-hairline)", color: "var(--text-secondary)" }}
+            >
+              <div className="rounded-lg border p-1.5 font-medium" style={{ backgroundColor: "var(--bg-page)", borderColor: "var(--border-strong)" }}>
+                <div className="font-semibold">Stand 1</div>
+                <div className="text-[8.5px] opacity-80">Inxora</div>
+              </div>
+              <div className="rounded-lg border p-1.5 font-medium" style={{ backgroundColor: "var(--bg-page)", borderColor: "var(--border-strong)" }}>
+                <div className="font-semibold">Stand 2</div>
+                <div className="text-[8.5px] leading-tight opacity-80">Penelitian Pak Yudha</div>
+              </div>
               <div
-                className="hidden xl:flex flex-col justify-between gap-3 border-l pl-3 text-center text-[10px]"
-                style={{ borderColor: "var(--border-hairline)", color: "var(--text-secondary)" }}
+                className="rounded-lg border p-2 font-semibold"
+                style={{
+                  backgroundColor: "var(--bg-subtle)",
+                  borderColor: "var(--border-strong)",
+                  color: "var(--text-primary)",
+                }}
               >
-                <div className="rounded-lg border p-2 font-medium" style={{ backgroundColor: "var(--bg-page)", borderColor: "var(--border-strong)" }}>
-                  <div className="font-semibold">Stand 1</div>
-                  <div className="text-[9px] opacity-80">Inxora</div>
-                </div>
-                <div className="rounded-lg border p-2 font-medium" style={{ backgroundColor: "var(--bg-page)", borderColor: "var(--border-strong)" }}>
-                  <div className="font-semibold">Stand 2</div>
-                  <div className="text-[9px] opacity-80">Penelitian Pak Yudha</div>
-                </div>
-                <div
-                  className="rounded-lg border p-2.5 font-semibold"
-                  style={{
-                    backgroundColor: "var(--bg-subtle)",
-                    borderColor: "var(--border-strong)",
-                    color: "var(--text-primary)",
-                  }}
-                >
-                  Pintu Keluar
-                </div>
-                <div className="rounded-lg border p-2 font-medium" style={{ backgroundColor: "var(--bg-page)", borderColor: "var(--border-strong)" }}>
-                  <div className="font-semibold">Meja</div>
-                  <div className="text-[9px] opacity-80">Merchandise</div>
-                </div>
+                Pintu Keluar
+              </div>
+              <div className="rounded-lg border p-1.5 font-medium" style={{ backgroundColor: "var(--bg-page)", borderColor: "var(--border-strong)" }}>
+                <div className="font-semibold">Meja</div>
+                <div className="text-[8.5px] opacity-80">Merchandise</div>
               </div>
             </div>
           </div>

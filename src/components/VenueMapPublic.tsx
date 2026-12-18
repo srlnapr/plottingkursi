@@ -348,37 +348,37 @@ export function VenueMapPublic({
             <div style={compact ? { minWidth: `${mobileMinWidth}px` } : undefined}>
               {/* Column index header (1..dim.seatsPerRow) */}
               <div
-                className="mb-1 grid items-center gap-1"
+                className="mb-1 grid items-center gap-[3px]"
                 style={{
-                  gridTemplateColumns: `20px repeat(${dim.seatsPerRow}, minmax(0, 1fr))`,
+                  gridTemplateColumns: `16px repeat(${dim.seatsPerRow}, minmax(0, 1fr))`,
                 }}
               >
                 <span />
                 {Array.from({ length: dim.seatsPerRow }, (_, i) => (
                   <span
                     key={i}
-                    className="font-mono-tabular text-center text-[10px]"
+                    className="font-mono-tabular text-center text-[9.5px]"
                     style={{ color: "var(--text-muted)" }}
                   >
-                    K{i + 1}
+                    {i + 1}
                   </span>
                 ))}
               </div>
 
               {/* Seat rows (Row 1 closest to stage) */}
-              <div className="flex flex-col gap-1">
+              <div className="flex flex-col gap-[3px]">
                 {Array.from({ length: dim.rows }, (_, rIdx) => {
                   const rowNum = rIdx + 1;
                   return (
                     <div
                       key={rowNum}
-                      className="grid items-stretch gap-1"
+                      className="grid items-stretch gap-[3px]"
                       style={{
-                        gridTemplateColumns: `20px repeat(${dim.seatsPerRow}, minmax(0, 1fr))`,
+                        gridTemplateColumns: `16px repeat(${dim.seatsPerRow}, minmax(0, 1fr))`,
                       }}
                     >
                       <span
-                        className="font-mono-tabular flex items-center justify-end pr-0.5 text-[10px]"
+                        className="font-mono-tabular flex items-center justify-end pr-0.5 text-[9.5px]"
                         style={{ color: "var(--text-muted)" }}
                       >
                         B{rowNum}
@@ -758,15 +758,15 @@ export function VenueMapPublic({
           </div>
         </div>
 
-        {/* Room Perimeter Frame (scrollable horizontally on smaller desktop screens so all 9+12 cols stay readable) */}
+        {/* Room Perimeter Frame (fits 100% cleanly on desktop with proportional 9:12 blocks and zero scrollbars) */}
         <div
-          className="overflow-x-auto rounded-2xl border-2 p-5"
+          className="rounded-2xl border-2 p-3.5 xl:p-4"
           style={{
             backgroundColor: "var(--bg-surface)",
             borderColor: "var(--border-strong)",
           }}
         >
-          <div className="min-w-[1260px] grid grid-cols-[1fr_104px] gap-4">
+          <div className="grid grid-cols-[1fr_84px] gap-3">
             {/* Main hall area */}
             <div className="flex flex-col gap-5">
               {/* Top: Panggung (2 Kursi Speaker) + 6 VIP Front Chairs */}
@@ -826,7 +826,7 @@ export function VenueMapPublic({
 
               {/* 2x2 Proportional Blocks Grid: Blok A (9x5) | Blok B (12x4) over Blok C (9x5) | Blok D (12x4) */}
               <div
-                className="grid gap-x-6 gap-y-5"
+                className="grid gap-x-3.5 gap-y-4"
                 style={{
                   gridTemplateColumns: isGrid2x2
                     ? `${leftCols}fr ${rightCols}fr`
